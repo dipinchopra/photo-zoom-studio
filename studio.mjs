@@ -1,4 +1,4 @@
-import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, render, timeline } from './renderer.mjs';
+import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, render, timeline, timeForPhoto } from './renderer.mjs';
 import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs';
 
 const $ = id => document.getElementById(id);
@@ -7,7 +7,7 @@ const ctx = canvas.getContext('2d', { alpha: false });
 const frame = $('frame');
 const stage = $('stage');
 const inset = $('inset');
-let project = { schemaVersion: 2, photos: [], nests: {}, ratio: '9:16', direction: 'out', speed: 1.2, easing: 'continuous', motion: 'smooth' };
+let project = { schemaVersion: 2, photos: [], nests: {}, ratio: '9:16', direction: 'out', speed: 1.2, easing: 'continuous', motion: 'smooth', loop: false };
 let mode = 'motion';
 let sheetOpen = false;
 let selected = 0;
@@ -192,6 +192,7 @@ function updateSettings() {
   for (const button of document.querySelectorAll('[data-motion]')) {
     button.setAttribute('aria-pressed', button.dataset.motion === project.motion);
   }
+  $('loop').checked = project.loop;
   $('duration').value = project.speed;
   $('durationValue').value = project.speed.toFixed(1) + ' s';
   $('export').disabled = project.photos.length < 2 || assetTask;
@@ -365,6 +366,13 @@ document.querySelectorAll('[data-motion]').forEach(button => {
     changed();
   };
 });
+$('loop').onchange = event => {
+  stop();
+  project.loop = event.target.checked;
+  position = Math.min(position, durationOf(project));
+  refresh();
+  changed();
+};
 $('size').oninput = event => editNest({ size: Number(event.target.value) });
 $('posX').oninput = event => editNest({ x: Number(event.target.value) });
 $('posY').oninput = event => editNest({ y: Number(event.target.value) });
@@ -452,8 +460,7 @@ $('photos').onclick = event => {
   stop();
   selected = index;
   if (mode === 'motion') {
-    const forward = index ? .35 + index * project.speed : 0;
-    position = clamp(project.direction === 'in' ? durationOf(project) - forward : forward, 0, durationOf(project));
+    position = clamp(timeForPhoto(project, index), 0, durationOf(project));
   }
   refresh();
 };
@@ -521,9 +528,13 @@ $('play').onclick = () => {
   const total = durationOf(project);
   if (position >= total) position = 0;
   for (const photo of project.photos) previewPhoto(photo);
-  const origin = performance.now() - position * 1000;
+  let origin = performance.now() - position * 1000;
   let lastPlayhead = -Infinity;
   function tick(now) {
+    const elapsed = (now - origin) / 1000;
+    if (project.loop && elapsed >= total) {
+      origin += Math.floor(elapsed / total) * total * 1000;
+    }
     position = clamp((now - origin) / 1000, 0, total);
     animation = position < total ? requestAnimationFrame(tick) : null;
     if (animation === null) updateTransport();
@@ -604,7 +615,7 @@ async function initialize() {
     if (saved?.schemaVersion === 1 || saved?.schemaVersion === 2) {
       const results = await Promise.allSettled(saved.photos.map(decodePhoto));
       project = { schemaVersion: 2, ratio: saved.ratio, direction: saved.direction, speed: saved.speed, nests: saved.nests,
-        easing: 'continuous', motion: saved.motion ?? 'smooth',
+        easing: 'continuous', motion: saved.motion ?? 'smooth', loop: saved.loop === true,
         photos: results.filter(result => result.status === 'fulfilled').map(result => result.value) };
       if (results.some(result => result.status === 'rejected')) notice('Some saved photos could not be opened. Add them again to restore the sequence.');
       refresh({ strip: true, resize: true });

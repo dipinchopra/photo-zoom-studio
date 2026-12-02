@@ -41,4 +41,19 @@ for (let frame = 0; frame < 90; frame += 1) {
 }
 assert.notDeepEqual(timeline(stepped, HOLD + .1), timeline(stepped, HOLD + .2));
 assert.deepEqual(timeline(stepped, total - HOLD), timeline(plan, total));
-console.log('Diagonal handoffs, reverse playback, viewport coverage, and stepped motion passed.');
+for (const direction of ['out', 'in']) {
+  for (const motion of ['smooth', 'stepped']) {
+    const loop = { ...plan, loop: true, direction, motion };
+    const loopDuration = durationOf(loop);
+    const first = timeline(loop, 0);
+    assert.equal(first.index, direction === 'out' ? 0 : photos.length - 1);
+    assert.equal(timeline(loop, loopDuration / 2).index, direction === 'out' ? photos.length - 1 : 0);
+    assert.deepEqual(timeline(loop, loopDuration - 1 / 30), first);
+    assert.deepEqual(timeline(loop, loopDuration), first);
+    const outward = timeline(loop, .53);
+    const returning = timeline(loop, loopDuration - .53);
+    assert.equal(outward.index, returning.index);
+    for (const key of ['x', 'y', 'size']) assert.ok(Math.abs(outward[key] - returning[key]) < 1e-9);
+  }
+}
+console.log('Diagonal handoffs, reverse playback, viewport coverage, stepped motion, and loop seams passed.');

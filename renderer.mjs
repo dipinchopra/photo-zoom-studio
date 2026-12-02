@@ -11,7 +11,17 @@ export const pairKey = (child, parent) => JSON.stringify([child.id, parent.id]);
 export const getNest = (project, index) => (
   project.nests[pairKey(project.photos[index], project.photos[index + 1])] ?? defaultNest()
 );
-export const durationOf = ({ photos, speed }) => photos.length < 2 ? 0 : (photos.length - 1) * speed + 2 * HOLD;
+export const durationOf = ({ photos, speed, loop }) =>
+  photos.length < 2 ? 0 : (photos.length - 1) * speed * (loop ? 2 : 1) + 2 * HOLD;
+
+export function timeForPhoto(project, index) {
+  if (!project.loop) {
+    const forward = index ? HOLD + index * project.speed : 0;
+    return project.direction === 'in' ? durationOf(project) - forward : forward;
+  }
+  const legIndex = project.direction === 'in' ? project.photos.length - 1 - index : index;
+  return legIndex ? HOLD / 2 + legIndex * project.speed : 0;
+}
 
 export function clampNest(nest) {
   const half = nest.size / 2;
@@ -37,9 +47,16 @@ export function timeline(project, time) {
   if (photos.length < 2) return { index: 0, x: 0, y: 0, size: 1 };
   const duration = durationOf(project);
   const along = clamp(time, 0, duration);
-  let elapsed = (direction === 'in' ? duration - along : along) - HOLD;
-  if (elapsed <= 0) return { index: 0, x: 0, y: 0, size: 1 };
   const end = (photos.length - 1) * speed;
+  let elapsed;
+  if (project.loop) {
+    const legTime = Math.min(along, duration - along) - HOLD / 2;
+    const fromStart = clamp(legTime, 0, end);
+    elapsed = direction === 'in' ? end - fromStart : fromStart;
+  } else {
+    elapsed = (direction === 'in' ? duration - along : along) - HOLD;
+  }
+  if (elapsed <= 0) return { index: 0, x: 0, y: 0, size: 1 };
   if (elapsed >= end - 1e-9) return { index: photos.length - 1, x: 0, y: 0, size: 1 };
   if (project.motion === 'stepped') {
     // Sample in forward time so reverse plays the same held poses.
