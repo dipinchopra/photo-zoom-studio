@@ -1,4 +1,4 @@
-import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, render } from './renderer.mjs';
+import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, render, timeline } from './renderer.mjs';
 import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs';
 
 const $ = id => document.getElementById(id);
@@ -112,6 +112,11 @@ function fitFrame() {
 
 function updateTransport() {
   const total = durationOf(project);
+  const editablePreview = total > 0 && mode === 'motion' && animation === null;
+  canvas.tabIndex = editablePreview ? 0 : -1;
+  if (editablePreview) canvas.setAttribute('role', 'button');
+  else canvas.removeAttribute('role');
+  canvas.setAttribute('aria-label', editablePreview ? 'Edit inset at the current preview position' : 'Nested photo zoom preview');
   $('seek').max = total;
   $('seek').value = position;
   $('seek').disabled = !total;
@@ -391,6 +396,20 @@ function editCrop(updates) {
 }
 $('zoom').oninput = event => editCrop({ zoom: Number(event.target.value) });
 $('resetCrop').onclick = () => editCrop(defaultCrop());
+
+function openPausedInset() {
+  if (mode !== 'motion' || animation !== null || project.photos.length < 2) return;
+  selected = Math.max(1, timeline(project, position).index);
+  pickMode('placement');
+  setSheet(true);
+}
+
+canvas.onclick = openPausedInset;
+canvas.onkeydown = event => {
+  if (canvas.tabIndex !== 0 || (event.key !== 'Enter' && event.key !== ' ')) return;
+  event.preventDefault();
+  openPausedInset();
+};
 
 frame.onpointerdown = event => {
   if (event.button !== 0 || gesture || (mode !== 'placement' && mode !== 'crop')) return;

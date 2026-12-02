@@ -61,6 +61,7 @@ button:disabled, input:disabled, select:disabled { opacity: .4; cursor: default;
 .stage.dragging { outline: 2px solid var(--accent); outline-offset: -2px; }
 .frame { position: relative; box-shadow: 0 6px 24px #0002; touch-action: none; }
 .frame canvas { display: block; width: 100%; height: 100%; }
+.frame canvas[role=button] { cursor: pointer; }
 #frame[data-mode=crop] { cursor: grab; }
 #inset { position: absolute; outline: 2px solid #fff; box-shadow: 0 0 0 3px #0008; cursor: move; }
 #inset span { position: absolute; width: 28px; height: 28px; right: -14px; bottom: -14px; cursor: nwse-resize; }
