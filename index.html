@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta name="description" content="Create continuous zooms through a sequence of your photos.">
+  <title>Photo Zoom Studio</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./studio.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="ratio-picker"><select id="ratio" aria-label="Aspect ratio"></select></div>
+    <button id="export" class="primary" aria-label="Export video" disabled>Export</button>
+  </header>
+  <main class="studio">
+    <section class="workspace">
+      <div class="stage" id="stage">
+        <div id="frame" class="frame" hidden><canvas id="canvas" aria-label="Nested photo zoom preview"></canvas><div id="inset" hidden><span></span></div></div>
+        <div id="empty" class="empty"><p>Add 2–10 photos to start a sequence.</p></div>
+      </div>
+      <div class="transport">
+        <button id="play" class="play" aria-label="Play" disabled>▶</button>
+        <output id="clock">0:00.00</output>
+        <input type="range" id="seek" min="0" max="0" step="0.001" value="0" aria-label="Playback position">
+        <output id="total">0:00.00</output>
+      </div>
+      <section class="sequence">
+        <div class="photos" aria-label="Photo sequence">
+          <div id="photos" class="thumbnails"></div>
+          <button id="upload" class="add-photo" aria-label="Add photos" title="Add photos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+      </section>
+    </section>
+    <aside class="inspector" aria-label="Editing controls">
+      <button class="sheet-handle" id="sheetHandle" aria-label="Expand editing controls" aria-expanded="false" aria-controls="controls"><span></span></button>
+      <div class="tabs" aria-label="Editor tools">
+        <button data-mode="motion" aria-label="Motion" title="Motion" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="14" cy="10" r="6"/><path d="m18.5 14.5 3 3M13 10h3M3 9h3m-4 4h4m-2 4h5"/></svg></button>
+        <button data-mode="placement" aria-label="Placement" title="Placement" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="10" y="10" width="7" height="6" rx="1"/></svg></button>
+        <button data-mode="crop" aria-label="Crop" title="Crop" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14M3 7h14v14"/></svg></button>
+      </div>
+      <div class="controls" id="controls" hidden>
+        <h2 class="sheet-title" id="sheetTitle">Motion</h2>
+      <div id="motion" class="panel">
+        <section><div class="segmented" id="directions" aria-label="Zoom direction"><button data-direction="out">Zoom out</button><button data-direction="in">Zoom in</button></div>
+          <label class="range-label" for="duration">Time per transition <output id="durationValue"></output></label><input id="duration" type="range" min=".6" max="3" step=".1" value="1.2">
+          <div class="setting">Playback style</div>
+          <div class="segmented" role="group" aria-label="Playback style"><button data-motion="smooth">Smooth</button><button data-motion="stepped">Stepped</button></div>
+        </section>
+      </div>
+      <div id="placement" class="panel" hidden>
+        <section><p id="placementPair" class="hint" aria-live="polite"></p>
+          <label class="range-label" for="size">Inset width <output id="sizeValue"></output></label><input id="size" type="range" min=".12" max=".6" step=".01" value=".25">
+          <p class="hint">Drag the outlined inset to move it.</p>
+          <details class="placement-details"><summary>Precise position</summary>
+          <label class="range-label" for="posX">Horizontal position</label><input id="posX" type="range" aria-label="Horizontal position" step=".005">
+          <label class="range-label" for="posY">Vertical position</label><input id="posY" type="range" aria-label="Vertical position" step=".005">
+          </details>
+          <div class="edit-actions"><button id="center" class="secondary">Center inset</button><button id="apply" class="secondary">Apply size to all</button></div>
+        </section>
+      </div>
+      <div id="crop" class="panel" hidden>
+        <section><p class="hint">Select a photo, then drag it inside the canvas to reframe it.</p>
+          <label class="range-label" for="zoom">Photo zoom <output id="zoomValue"></output></label><input id="zoom" type="range" min="1" max="4" step=".01" value="1">
+          <button id="resetCrop" class="secondary">Reset crop</button>
+        </section>
+      </div>
+      </div>
+    </aside>
+  </main>
+  <div id="notice" role="status" class="notice" hidden></div>
+  <input id="files" type="file" accept="image/*" multiple hidden>
+  <dialog id="exportDialog">
+    <div class="dialog-content"><h2>Export video</h2><p id="exportDetails"></p><div id="renderProgress" hidden><label for="progress" id="progressLabel">Rendering…</label><progress id="progress" max="1" value="0"></progress></div>
+      <p id="exportStatus" role="status" hidden></p><div class="dialog-actions"><button id="cancelExport" class="secondary">Close</button><button id="startExport" class="primary">Download MP4</button></div></div>
+  </dialog>
+</body>
+</html>

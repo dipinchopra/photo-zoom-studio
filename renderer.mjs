@@ -1,0 +1,141 @@
+export const RATIOS = {
+  '9:16': [1080, 1920], '16:9': [1920, 1080], '4:3': [1440, 1080],
+  '4:5': [1080, 1350], '3:4': [1080, 1440],
+};
+export const HOLD = 0.35;
+const STEP_RATE = 10;
+export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+export const defaultCrop = () => ({ x: .5, y: .5, zoom: 1 });
+export const defaultNest = () => ({ x: .5, y: .5, size: .25 });
+export const pairKey = (child, parent) => JSON.stringify([child.id, parent.id]);
+export const getNest = (project, index) => (
+  project.nests[pairKey(project.photos[index], project.photos[index + 1])] ?? defaultNest()
+);
+export const durationOf = ({ photos, speed }) => photos.length < 2 ? 0 : (photos.length - 1) * speed + 2 * HOLD;
+
+export function clampNest(nest) {
+  const half = nest.size / 2;
+  nest.x = clamp(nest.x, half, 1 - half);
+  nest.y = clamp(nest.y, half, 1 - half);
+  return nest;
+}
+
+export function cropGeometry(photo, ratio) {
+  const { image, crop } = photo;
+  const width = image.naturalWidth ?? image.width;
+  const height = image.naturalHeight ?? image.height;
+  const scale = Math.max(ratio / width, 1 / height) * crop.zoom;
+  const fractionX = Math.min(1, ratio / (width * scale));
+  const fractionY = Math.min(1, 1 / (height * scale));
+  return { width, height, fractionX, fractionY,
+    x: clamp(crop.x, fractionX / 2, 1 - fractionX / 2),
+    y: clamp(crop.y, fractionY / 2, 1 - fractionY / 2) };
+}
+
+export function timeline(project, time) {
+  const { photos, direction, speed, easing } = project;
+  if (photos.length < 2) return { index: 0, x: 0, y: 0, size: 1 };
+  const duration = durationOf(project);
+  const along = clamp(time, 0, duration);
+  let elapsed = (direction === 'in' ? duration - along : along) - HOLD;
+  if (elapsed <= 0) return { index: 0, x: 0, y: 0, size: 1 };
+  const end = (photos.length - 1) * speed;
+  if (elapsed >= end - 1e-9) return { index: photos.length - 1, x: 0, y: 0, size: 1 };
+  if (project.motion === 'stepped') {
+    // Sample in forward time so reverse plays the same held poses.
+    elapsed = Math.floor(elapsed * STEP_RATE + 1e-9) / STEP_RATE;
+    if (elapsed === 0) return { index: 0, x: 0, y: 0, size: 1 };
+  }
+  const step = Math.min(photos.length - 2, Math.floor(elapsed / speed));
+  const phase = clamp(elapsed / speed - step, 0, 1);
+  if (phase === 1) return { index: step + 1, x: 0, y: 0, size: 1 };
+  const nest = getNest(project, step);
+  let progress = easing === 'linear' ? phase : phase * phase * (3 - 2 * phase);
+  if (easing === 'continuous') {
+    // Match log-scale velocity on either side of each handoff.
+    const distance = -Math.log(nest.size);
+    const tangent = index => {
+      const neighbor = -Math.log(getNest(project, index).size);
+      return 2 * neighbor / (distance + neighbor);
+    };
+    const start = step > 0 ? tangent(step - 1) : 0;
+    const end = step < photos.length - 2 ? tangent(step + 1) : 0;
+    progress += phase * (1 - phase) * (start * (1 - phase) - end * phase);
+  }
+  const size = Math.exp((1 - progress) * Math.log(1 / nest.size));
+  const viewport = 1 / size;
+  const span = 1 - nest.size;
+  const shift = (viewport - nest.size) / span;
+  const continuous = easing === 'continuous';
+  const previous = continuous && step > 0 ? getNest(project, step - 1) : null;
+  const next = continuous && step < photos.length - 2 ? getNest(project, step + 1) : null;
+  function jointSlope(from, to, axis) {
+    // A flush inset can only expand inward without uncovering the canvas.
+    if (to[axis] <= to.size / 2 + 1e-9) return .5;
+    if (to[axis] >= 1 - to.size / 2 - 1e-9) return -.5;
+    return (.5 - from[axis]) / (1 - from.size);
+  }
+  function center(axis) {
+    const delta = .5 - nest[axis];
+    let coordinate = nest[axis] + delta * shift;
+    if (previous) {
+      const incoming = jointSlope(previous, nest, axis);
+      // Match the incoming direction, then bend toward the new target.
+      coordinate += (incoming * span - delta) * shift * (1 - shift) ** 3;
+    }
+    if (next) {
+      const outgoing = jointSlope(nest, next, axis);
+      coordinate -= (outgoing * span - delta) * shift ** 3 * (1 - shift);
+    }
+    return clamp(coordinate, viewport / 2, 1 - viewport / 2);
+  }
+  return { index: step + 1, size,
+    x: .5 - size * center('x'),
+    y: .5 - size * center('y') };
+}
+
+export function paintCrop(ctx, photo, ratio) {
+  const crop = cropGeometry(photo, ratio);
+  ctx.drawImage(photo.image,
+    (crop.x - crop.fractionX / 2) * crop.width, (crop.y - crop.fractionY / 2) * crop.height,
+    crop.fractionX * crop.width, crop.fractionY * crop.height,
+    0, 0, ctx.canvas.width, ctx.canvas.height);
+}
+
+export function render(ctx, project, { time = 0, scene, cropOnly = false, previewPhoto } = {}) {
+  const { width, height } = ctx.canvas;
+  const [ratioWidth, ratioHeight] = RATIOS[project.ratio];
+  const outputFootprint = Math.max(width, height);
+  ctx.clearRect(0, 0, width, height);
+  if (!project.photos.length) return;
+  const view = scene === undefined ? timeline(project, time) : { index: scene, x: 0, y: 0, size: 1 };
+  function draw(index, x, y, size) {
+    // Crop to the visible part before scaling, especially when a parent is enlarged.
+    const left = Math.max(0, x);
+    const top = Math.max(0, y);
+    const right = Math.min(1, x + size);
+    const bottom = Math.min(1, y + size);
+    if (right <= left || bottom <= top) return;
+    const photo = project.photos[index];
+    const proxy = previewPhoto?.(photo);
+    const crop = proxy ? { width: proxy.width, height: proxy.height, x: .5, y: .5, fractionX: 1, fractionY: 1 }
+      : cropGeometry(photo, ratioWidth / ratioHeight);
+    const sw = crop.fractionX * crop.width;
+    const sh = crop.fractionY * crop.height;
+    ctx.drawImage(proxy ?? photo.image,
+      crop.x * crop.width + ((left - x) / size - .5) * sw,
+      crop.y * crop.height + ((top - y) / size - .5) * sh,
+      (right - left) / size * sw, (bottom - top) / size * sh,
+      left * width, top * height, (right - left) * width, (bottom - top) * height);
+    if (index === 0 || cropOnly) return;
+    const nest = getNest(project, index - 1);
+    const childSize = size * nest.size;
+    // Every child is clamped to its parent, so its bounds also satisfy every ancestor clip.
+    if (childSize * outputFootprint >= 1) {
+      draw(index - 1, x + size * (nest.x - nest.size / 2),
+        y + size * (nest.y - nest.size / 2), childSize);
+    }
+  }
+  ctx.imageSmoothingQuality = previewPhoto ? 'low' : 'medium';
+  draw(view.index, view.x, view.y, view.size);
+}
