@@ -68,8 +68,12 @@ button:disabled, input:disabled, select:disabled { opacity: .4; cursor: default;
 #inset span::after { content: ""; position: absolute; inset: 8px; border-radius: 2px; border: 1px solid #222; background: #fff; }
 .empty { display: grid; justify-items: center; gap: 6px; text-align: center; padding: 12px 14px; }
 .empty p { color: var(--muted); font-size: .85rem; }
-.transport { display: grid; grid-template-columns: auto auto minmax(40px,1fr) auto; align-items: center; gap: 8px; padding: 3px 14px; }
+.transport { display: grid; grid-template-columns: auto auto minmax(40px,1fr) auto auto; align-items: center; gap: 8px; padding: 3px 14px; }
 .play { width: 40px; padding: 0; color: var(--ink); }
+.fullscreen { display: grid; place-items: center; width: 44px; min-height: 44px; padding: 0; }
+.fullscreen svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.expanded-preview { position: fixed; inset: 0; z-index: 2; background: var(--page); padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+.expanded-preview .sequence { display: none; }
 .transport output, .range-label output { font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--muted); }
 input[type=range] { display: block; width: 100%; height: 30px; margin: 0; accent-color: var(--accent); cursor: pointer; touch-action: pan-y; }
 .photo.paired { border-color: #767676; }

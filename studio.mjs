@@ -7,6 +7,9 @@ const ctx = canvas.getContext('2d', { alpha: false });
 const frame = $('frame');
 const stage = $('stage');
 const inset = $('inset');
+const workspace = $('workspace');
+const fullscreen = $('fullscreen');
+let expandedPreview = false;
 const appearance = $('appearance');
 const appearanceKey = 'photo-zoom-appearance';
 function applyAppearance(ios) {
@@ -134,7 +137,7 @@ function fitFrame() {
 
 function updateTransport() {
   const total = durationOf(project);
-  const editablePreview = total > 0 && mode === 'motion' && animation === null;
+  const editablePreview = total > 0 && mode === 'motion' && animation === null && !expandedPreview;
   canvas.tabIndex = editablePreview ? 0 : -1;
   if (editablePreview) canvas.setAttribute('role', 'button');
   else canvas.removeAttribute('role');
@@ -145,6 +148,7 @@ function updateTransport() {
   $('clock').value = formatTime(position);
   $('total').value = formatTime(total);
   $('play').disabled = !total;
+  fullscreen.disabled = !total;
   $('play').textContent = animation === null ? '▶' : '⏸';
   $('play').setAttribute('aria-label', animation === null ? 'Play' : 'Pause');
 }
@@ -429,7 +433,7 @@ $('zoom').oninput = event => editCrop({ zoom: Number(event.target.value) });
 $('resetCrop').onclick = () => editCrop(defaultCrop());
 
 function openPausedInset() {
-  if (mode !== 'motion' || animation !== null || project.photos.length < 2) return;
+  if (expandedPreview || mode !== 'motion' || animation !== null || project.photos.length < 2) return;
   const scene = timeline(project, position).index;
   selected = project.loop ? scene : Math.max(1, scene);
   pickMode('placement');
@@ -578,6 +582,44 @@ $('seek').oninput = event => {
   position = time;
   refresh();
 };
+
+function setExpandedPreview(expanded) {
+  expandedPreview = expanded;
+  workspace.classList.toggle('expanded-preview', expanded);
+  document.querySelector('.topbar').inert = expanded;
+  document.querySelector('.inspector').inert = expanded;
+  const label = expanded ? 'Exit full-screen preview' : 'Full-screen preview';
+  fullscreen.setAttribute('aria-label', label);
+  fullscreen.title = label;
+  fullscreen.querySelector('.expand-icon').toggleAttribute('hidden', expanded);
+  fullscreen.querySelector('.collapse-icon').toggleAttribute('hidden', !expanded);
+  refresh({ resize: true });
+}
+
+fullscreen.onclick = async () => {
+  if (expandedPreview) {
+    if (document.fullscreenElement === workspace) {
+      await document.exitFullscreen();
+    } else {
+      setExpandedPreview(false);
+    }
+    return;
+  }
+  if (mode !== 'motion') pickMode('motion');
+  setExpandedPreview(true);
+  try {
+    await workspace.requestFullscreen?.();
+    if (!expandedPreview && document.fullscreenElement === workspace) await document.exitFullscreen();
+  } catch {
+    // The expanded viewport remains available on browsers without element fullscreen.
+  }
+};
+document.addEventListener('fullscreenchange', () => {
+  if (expandedPreview && document.fullscreenElement !== workspace) setExpandedPreview(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && expandedPreview && !document.fullscreenElement) setExpandedPreview(false);
+});
 
 const dialog = $('exportDialog');
 $('export').onclick = () => {
