@@ -391,7 +391,8 @@ document.querySelectorAll('[data-motion]').forEach(button => {
 $('loop').onchange = event => {
   stop();
   project.loop = event.target.checked;
-  position = Math.min(position, durationOf(project));
+  position = 0;
+  selected = project.direction === 'in' ? Math.max(0, project.photos.length - 1) : 0;
   refresh();
   changed();
 };

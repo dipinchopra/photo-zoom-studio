@@ -17,21 +17,16 @@ export const transitionCount = ({ photos, loop }) => photos.length < 2 ? 0 : pho
 export const getNest = (project, index) => (
   project.nests[pairKey(project.photos[index], project.photos[parentIndex(project, index)])] ?? defaultNest()
 );
+const singlePassDuration = ({ photos, speed }) =>
+  photos.length < 2 ? 0 : (photos.length - 1) * speed + 2 * HOLD;
 export const durationOf = project => {
-  const count = transitionCount(project);
-  return count ? count * project.speed + (project.loop ? 0 : 2 * HOLD) : 0;
+  const duration = singlePassDuration(project);
+  return duration && project.loop ? duration + project.speed : duration;
 };
 
 export function timeForPhoto(project, index) {
-  if (!project.loop) {
-    const forward = index ? HOLD + index * project.speed : 0;
-    return project.direction === 'in' ? durationOf(project) - forward : forward;
-  }
-  if (!index) return 0;
-  const duration = durationOf(project);
-  const forward = index * project.speed;
-  const position = project.direction === 'in' ? duration - forward : forward;
-  return position * (duration - 1 / EXPORT_FPS) / duration;
+  const forward = index ? HOLD + index * project.speed : 0;
+  return project.direction === 'in' ? singlePassDuration(project) - forward : forward;
 }
 
 export function clampNest(nest) {
@@ -54,35 +49,41 @@ export function cropGeometry(photo, ratio) {
 }
 
 export function timeline(project, time) {
-  const { photos, direction, speed, easing } = project;
+  const { photos, direction, speed } = project;
   if (photos.length < 2) return { index: 0, x: 0, y: 0, size: 1 };
-  const duration = durationOf(project);
+  const duration = singlePassDuration(project);
+  const last = photos.length - 1;
+  const full = index => ({ index, x: 0, y: 0, size: 1 });
+  if (project.loop && time > duration) {
+    const finalFrameTime = durationOf(project) - 1 / EXPORT_FPS;
+    if (time >= finalFrameTime - 1e-9) return full(direction === 'in' ? last : 0);
+    const closingTime = (time - duration) * speed / (finalFrameTime - duration);
+    const elapsed = direction === 'in' ? speed - closingTime : closingTime;
+    const phase = clamp(sampleTime(project, elapsed) / speed, 0, 1);
+    if (phase <= 1e-9) return full(last);
+    return transitionView(project, last, phase, null, null);
+  }
   const along = clamp(time, 0, duration);
-  const count = transitionCount(project);
-  let elapsed;
-  if (project.loop) {
-    const finalFrameTime = duration - 1 / EXPORT_FPS;
-    if (along === 0 || along >= finalFrameTime - 1e-9) return { index: 0, x: 0, y: 0, size: 1 };
-    const pathTime = along * duration / finalFrameTime;
-    elapsed = direction === 'in' ? duration - pathTime : pathTime;
-  } else {
-    elapsed = (direction === 'in' ? duration - along : along) - HOLD;
-    if (elapsed <= 0) return { index: 0, x: 0, y: 0, size: 1 };
-    if (elapsed >= count * speed - 1e-9) return { index: photos.length - 1, x: 0, y: 0, size: 1 };
-  }
-  if (project.motion === 'stepped') {
-    // Sample in forward time so reverse plays the same held poses.
-    elapsed = Math.floor(elapsed * STEP_RATE + 1e-9) / STEP_RATE;
-  }
+  let elapsed = (direction === 'in' ? duration - along : along) - HOLD;
+  if (elapsed <= 0) return full(0);
+  if (elapsed >= last * speed - 1e-9) return full(last);
+  elapsed = sampleTime(project, elapsed);
   const rawStep = elapsed / speed;
-  const step = Math.min(count - 1, Math.floor(rawStep + 1e-9));
+  const step = Math.min(last - 1, Math.floor(rawStep + 1e-9));
   const phase = clamp(rawStep - step, 0, 1);
-  if (phase <= 1e-9) return { index: step, x: 0, y: 0, size: 1 };
+  if (phase <= 1e-9) return full(step);
+  return transitionView(project, step, phase, step > 0 ? getNest(project, step - 1) : null,
+    step < last - 1 ? getNest(project, step + 1) : null);
+}
+
+function sampleTime(project, elapsed) {
+  return project.motion === 'stepped' ? Math.floor(elapsed * STEP_RATE + 1e-9) / STEP_RATE : elapsed;
+}
+
+function transitionView(project, step, phase, previous, next) {
+  const { easing } = project;
   const parent = parentIndex(project, step);
-  if (phase === 1) return { index: parent, x: 0, y: 0, size: 1 };
   const nest = getNest(project, step);
-  const previous = step > 0 ? getNest(project, step - 1) : null;
-  const next = step < count - 1 ? getNest(project, step + 1) : null;
   let progress = easing === 'linear' ? phase : smoothstep(phase);
   if (easing === 'continuous') {
     // Match log-scale velocity on either side of each handoff.

@@ -58,23 +58,29 @@ for (const direction of ['out', 'in']) {
     const loop = { ...plan, photos: renderPhotos, ratio: '9:16', loop: true, direction, motion };
     const loopDuration = durationOf(loop);
     const finalFrame = (Math.round(loopDuration * EXPORT_FPS) - 1) / EXPORT_FPS;
-    const fullOpening = { index: 0, x: 0, y: 0, size: 1 };
-    assert.equal(loopDuration, photos.length * plan.speed);
-    for (const time of [0, finalFrame, loopDuration]) {
-      assert.deepEqual(timeline(loop, time), fullOpening);
-      assert.deepEqual(drawnPhotos(loop, { time }), [0]);
+    const unlooped = { ...loop, loop: false };
+    const opening = timeline(unlooped, 0);
+    assert.equal(loopDuration, durationOf(unlooped) + plan.speed);
+    for (let frame = 0; frame <= Math.round(durationOf(unlooped) * EXPORT_FPS); frame += 1) {
+      const time = frame / EXPORT_FPS;
+      assert.deepEqual(timeline(loop, time), timeline(unlooped, time));
     }
-    for (const index of [1, 2, 3]) {
-      assert.equal(timeline(loop, timeForPhoto(loop, index)).index, index);
+    for (const time of [0, finalFrame, loopDuration]) {
+      assert.deepEqual(timeline(loop, time), opening);
+      assert.deepEqual(drawnPhotos(loop, { time }), drawnPhotos(unlooped, { time: 0 }));
+    }
+    for (const index of [0, 1, 2, 3]) {
+      assert.equal(timeForPhoto(loop, index), timeForPhoto(unlooped, index));
     }
     assert.deepEqual(drawnPhotos(loop, { scene: 0, showClosingInset: true }), [0, 3, 2, 1, 0]);
   }
 }
 
 const closing = { ...plan, loop: true, nests: { ...nests, [pairKey(photos[3], photos[0])]: { x: .68, y: .34, size: .25 } } };
+const endOfPass = durationOf(plan);
 const finalTime = durationOf(closing) - 1 / EXPORT_FPS;
-const atPathTime = time => timeline(closing, finalTime * time / durationOf(closing));
-assert.equal(atPathTime(3.9).closingOpacity, 1);
-assert.ok(atPathTime(4.4).closingOpacity > 0 && atPathTime(4.4).closingOpacity < 1);
-assert.equal(atPathTime(4.7).closingOpacity, 0);
-console.log('Diagonal handoffs, stepped motion, and full-screen loop endpoints passed.');
+const atClosingPhase = phase => timeline(closing, endOfPass + (finalTime - endOfPass) * phase);
+assert.equal(atClosingPhase(.25).closingOpacity, 1);
+assert.ok(atClosingPhase(.67).closingOpacity > 0 && atClosingPhase(.67).closingOpacity < 1);
+assert.equal(atClosingPhase(.92).closingOpacity, 0);
+console.log('Diagonal handoffs, stepped motion, unchanged first pass, and matching loop endpoints passed.');
