@@ -84,7 +84,9 @@ function preview() {
   if (!project.photos.length) return;
   const crop = mode === 'crop';
   const placement = mode === 'placement' && project.photos.length > 1;
-  const opts = crop ? { scene: selected, cropOnly: true } : placement ? { scene: parentIndex(project, activePair()) } :
+  const opts = crop ? { scene: selected, cropOnly: true } : placement ? {
+    scene: parentIndex(project, activePair()), showClosingInset: project.loop && activePair() === project.photos.length - 1,
+  } :
     { time: position, previewPhoto };
   render(ctx, project, opts);
   if (animation !== null) return;

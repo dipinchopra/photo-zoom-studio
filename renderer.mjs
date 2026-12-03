@@ -3,7 +3,10 @@ export const RATIOS = {
   '4:5': [1080, 1350], '3:4': [1080, 1440],
 };
 export const HOLD = 0.35;
+export const EXPORT_FPS = 30;
 const STEP_RATE = 10;
+const closingLayers = new WeakMap();
+const smoothstep = p => p * p * (3 - 2 * p);
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export const defaultCrop = () => ({ x: .5, y: .5, zoom: 1 });
 export const defaultNest = () => ({ x: .5, y: .5, size: .25 });
@@ -24,8 +27,11 @@ export function timeForPhoto(project, index) {
     const forward = index ? HOLD + index * project.speed : 0;
     return project.direction === 'in' ? durationOf(project) - forward : forward;
   }
-  const legIndex = project.direction === 'in' ? project.photos.length - 1 - index : index;
-  return legIndex * project.speed;
+  if (!index) return 0;
+  const duration = durationOf(project);
+  const forward = index * project.speed;
+  const position = project.direction === 'in' ? duration - forward : forward;
+  return position * (duration - 1 / EXPORT_FPS) / duration;
 }
 
 export function clampNest(nest) {
@@ -55,9 +61,10 @@ export function timeline(project, time) {
   const count = transitionCount(project);
   let elapsed;
   if (project.loop) {
-    const timeFromSeam = along === duration ? 0 : along;
-    elapsed = direction === 'in' ? (photos.length - 1) * speed - timeFromSeam : timeFromSeam;
-    if (elapsed < 0) elapsed += duration;
+    const finalFrameTime = duration - 1 / EXPORT_FPS;
+    if (along === 0 || along >= finalFrameTime - 1e-9) return { index: 0, x: 0, y: 0, size: 1 };
+    const pathTime = along * duration / finalFrameTime;
+    elapsed = direction === 'in' ? duration - pathTime : pathTime;
   } else {
     elapsed = (direction === 'in' ? duration - along : along) - HOLD;
     if (elapsed <= 0) return { index: 0, x: 0, y: 0, size: 1 };
@@ -70,13 +77,13 @@ export function timeline(project, time) {
   const rawStep = elapsed / speed;
   const step = Math.min(count - 1, Math.floor(rawStep + 1e-9));
   const phase = clamp(rawStep - step, 0, 1);
-  if (phase === 0) return { index: step, x: 0, y: 0, size: 1 };
+  if (phase <= 1e-9) return { index: step, x: 0, y: 0, size: 1 };
   const parent = parentIndex(project, step);
   if (phase === 1) return { index: parent, x: 0, y: 0, size: 1 };
   const nest = getNest(project, step);
-  const previous = project.loop || step > 0 ? getNest(project, wrap(step - 1, count)) : null;
-  const next = project.loop || step < count - 1 ? getNest(project, wrap(step + 1, count)) : null;
-  let progress = easing === 'linear' ? phase : phase * phase * (3 - 2 * phase);
+  const previous = step > 0 ? getNest(project, step - 1) : null;
+  const next = step < count - 1 ? getNest(project, step + 1) : null;
+  let progress = easing === 'linear' ? phase : smoothstep(phase);
   if (easing === 'continuous') {
     // Match log-scale velocity on either side of each handoff.
     const distance = -Math.log(nest.size);
@@ -112,9 +119,13 @@ export function timeline(project, time) {
     }
     return clamp(coordinate, viewport / 2, 1 - viewport / 2);
   }
-  return { index: parent, size,
+  const view = { index: parent, size,
     x: .5 - size * center('x'),
     y: .5 - size * center('y') };
+  if (project.loop && parent === 0) {
+    view.closingOpacity = 1 - smoothstep(clamp((phase - .5) / .3, 0, 1));
+  }
+  return view;
 }
 
 export function paintCrop(ctx, photo, ratio) {
@@ -125,14 +136,15 @@ export function paintCrop(ctx, photo, ratio) {
     0, 0, ctx.canvas.width, ctx.canvas.height);
 }
 
-export function render(ctx, project, { time = 0, scene, cropOnly = false, previewPhoto } = {}) {
+export function render(ctx, project, { time = 0, scene, cropOnly = false, showClosingInset = false, previewPhoto } = {}) {
   const { width, height } = ctx.canvas;
   const [ratioWidth, ratioHeight] = RATIOS[project.ratio];
   const outputFootprint = Math.max(width, height);
   ctx.clearRect(0, 0, width, height);
   if (!project.photos.length) return;
-  const view = scene === undefined ? timeline(project, time) : { index: scene, x: 0, y: 0, size: 1 };
-  function draw(index, x, y, size) {
+  const view = scene === undefined ? timeline(project, time) :
+    { index: scene, x: 0, y: 0, size: 1, closingOpacity: showClosingInset ? 1 : 0 };
+  function draw(target, index, x, y, size, closingOpacity = 0) {
     // Crop to the visible part before scaling, especially when a parent is enlarged.
     const left = Math.max(0, x);
     const top = Math.max(0, y);
@@ -145,21 +157,39 @@ export function render(ctx, project, { time = 0, scene, cropOnly = false, previe
       : cropGeometry(photo, ratioWidth / ratioHeight);
     const sw = crop.fractionX * crop.width;
     const sh = crop.fractionY * crop.height;
-    ctx.drawImage(proxy ?? photo.image,
+    target.drawImage(proxy ?? photo.image,
       crop.x * crop.width + ((left - x) / size - .5) * sw,
       crop.y * crop.height + ((top - y) / size - .5) * sh,
       (right - left) / size * sw, (bottom - top) / size * sh,
       left * width, top * height, (right - left) * width, (bottom - top) * height);
-    if (cropOnly || project.photos.length < 2 || (index === 0 && !project.loop)) return;
+    if (cropOnly || project.photos.length < 2 || (index === 0 && !closingOpacity)) return;
     const child = wrap(index - 1, project.photos.length);
     const nest = getNest(project, child);
     const childSize = size * nest.size;
     // Every child is clamped to its parent, so its bounds also satisfy every ancestor clip.
-    if (childSize * outputFootprint >= 1) {
-      draw(child, x + size * (nest.x - nest.size / 2),
-        y + size * (nest.y - nest.size / 2), childSize);
+    if (childSize * outputFootprint < 1) return;
+    const childX = x + size * (nest.x - nest.size / 2);
+    const childY = y + size * (nest.y - nest.size / 2);
+    if (index !== 0 || closingOpacity === 1) {
+      draw(target, child, childX, childY, childSize);
+      return;
     }
+    // Composite the closing subtree once so all of its nested photos fade together.
+    let layer = closingLayers.get(target);
+    if (!layer) {
+      layer = target.canvas.ownerDocument.createElement('canvas').getContext('2d');
+      closingLayers.set(target, layer);
+    }
+    if (layer.canvas.width !== width) layer.canvas.width = width;
+    if (layer.canvas.height !== height) layer.canvas.height = height;
+    layer.clearRect(0, 0, width, height);
+    layer.imageSmoothingQuality = target.imageSmoothingQuality;
+    draw(layer, child, childX, childY, childSize);
+    target.save();
+    target.globalAlpha = closingOpacity;
+    target.drawImage(layer.canvas, 0, 0);
+    target.restore();
   }
   ctx.imageSmoothingQuality = previewPhoto ? 'low' : 'medium';
-  draw(view.index, view.x, view.y, view.size);
+  draw(ctx, view.index, view.x, view.y, view.size, view.closingOpacity);
 }

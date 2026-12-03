@@ -1,6 +1,4 @@
-import { durationOf, RATIOS, render } from './renderer.mjs';
-
-const FPS = 30;
+import { durationOf, EXPORT_FPS as FPS, RATIOS, render } from './renderer.mjs';
 
 export async function exportMovie(project, signal, onProgress) {
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, canEncodeVideo } =
