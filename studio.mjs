@@ -227,7 +227,7 @@ function updateSettings() {
   const pair = activePair();
   const hasPair = project.photos.length > 1;
   const nest = hasPair ? getNest(project, pair) : defaultNest();
-  $('placementPair').textContent = hasPair ? 'Photo ' + (pair + 1) + ' → ' + (parentIndex(project, pair) + 1) : 'Add two photos to edit placement.';
+  $('placementEmpty').hidden = hasPair;
   $('size').value = nest.size;
   $('sizeValue').value = Math.round(nest.size * 100) + '%';
   for (const [id, key] of [['posX', 'x'], ['posY', 'y']]) {

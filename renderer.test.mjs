@@ -60,27 +60,34 @@ for (const direction of ['out', 'in']) {
     const finalFrame = (Math.round(loopDuration * EXPORT_FPS) - 1) / EXPORT_FPS;
     const unlooped = { ...loop, loop: false };
     const opening = timeline(unlooped, 0);
-    assert.equal(loopDuration, durationOf(unlooped) + plan.speed);
-    for (let frame = 0; frame <= Math.round(durationOf(unlooped) * EXPORT_FPS); frame += 1) {
-      const time = frame / EXPORT_FPS;
-      assert.deepEqual(timeline(loop, time), timeline(unlooped, time));
-    }
+    const closingStart = durationOf(unlooped) - HOLD;
+    assert.ok(Math.abs(loopDuration - (closingStart + plan.speed)) < 1e-9);
+    assert.deepEqual(timeline(loop, HOLD / 2), timeline(unlooped, HOLD / 2));
+    assert.deepEqual(timeline(loop, closingStart), timeline(unlooped, closingStart));
+    assert.notDeepEqual(timeline(loop, closingStart + .15), timeline(loop, closingStart));
     for (const time of [0, finalFrame, loopDuration]) {
       assert.deepEqual(timeline(loop, time), opening);
       assert.deepEqual(drawnPhotos(loop, { time }), drawnPhotos(unlooped, { time: 0 }));
     }
     for (const index of [0, 1, 2, 3]) {
-      assert.equal(timeForPhoto(loop, index), timeForPhoto(unlooped, index));
+      assert.equal(timeForPhoto(loop, index), Math.min(timeForPhoto(unlooped, index), closingStart));
     }
     assert.deepEqual(drawnPhotos(loop, { scene: 0, showClosingInset: true }), [0, 3, 2, 1, 0]);
   }
 }
 
 const closing = { ...plan, loop: true, nests: { ...nests, [pairKey(photos[3], photos[0])]: { x: .68, y: .34, size: .25 } } };
-const endOfPass = durationOf(plan);
+const endOfPass = durationOf(plan) - HOLD;
 const finalTime = durationOf(closing) - 1 / EXPORT_FPS;
 const atClosingPhase = phase => timeline(closing, endOfPass + (finalTime - endOfPass) * phase);
+const deltaTime = 1e-6;
+const incomingScale = timeline(closing, endOfPass - deltaTime).size;
+const outgoingScale = timeline(closing, endOfPass + deltaTime).size * .25;
+const incomingVelocity = (1 - incomingScale) / deltaTime;
+const outgoingVelocity = (outgoingScale - 1) / deltaTime;
+assert.ok(incomingVelocity < -.1);
+assert.ok(Math.abs(incomingVelocity - outgoingVelocity) < 1e-4);
 assert.equal(atClosingPhase(.25).closingOpacity, 1);
 assert.ok(atClosingPhase(.67).closingOpacity > 0 && atClosingPhase(.67).closingOpacity < 1);
 assert.equal(atClosingPhase(.92).closingOpacity, 0);
-console.log('Diagonal handoffs, stepped motion, unchanged first pass, and matching loop endpoints passed.');
+console.log('Diagonal handoffs, stepped motion, uninterrupted loop return and matching endpoints passed.');

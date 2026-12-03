@@ -21,12 +21,14 @@ const singlePassDuration = ({ photos, speed }) =>
   photos.length < 2 ? 0 : (photos.length - 1) * speed + 2 * HOLD;
 export const durationOf = project => {
   const duration = singlePassDuration(project);
-  return duration && project.loop ? duration + project.speed : duration;
+  return duration && project.loop ? duration + project.speed - HOLD : duration;
 };
 
 export function timeForPhoto(project, index) {
   const forward = index ? HOLD + index * project.speed : 0;
-  return project.direction === 'in' ? singlePassDuration(project) - forward : forward;
+  const duration = singlePassDuration(project);
+  const seekTime = project.direction === 'in' ? duration - forward : forward;
+  return project.loop ? Math.min(seekTime, duration - HOLD) : seekTime;
 }
 
 export function clampNest(nest) {
@@ -54,14 +56,21 @@ export function timeline(project, time) {
   const duration = singlePassDuration(project);
   const last = photos.length - 1;
   const full = index => ({ index, x: 0, y: 0, size: 1 });
-  if (project.loop && time > duration) {
-    const finalFrameTime = durationOf(project) - 1 / EXPORT_FPS;
+  const closingStart = duration - HOLD;
+  const closingNest = project.loop ? getNest(project, last) : null;
+  if (project.loop && time > closingStart) {
+    const finalFrameTime = (Math.round(durationOf(project) * EXPORT_FPS) - 1) / EXPORT_FPS;
     if (time >= finalFrameTime - 1e-9) return full(direction === 'in' ? last : 0);
-    const closingTime = (time - duration) * speed / (finalFrameTime - duration);
+    const closingTime = time - closingStart;
+    const scale = speed / (finalFrameTime - closingStart);
     const elapsed = direction === 'in' ? speed - closingTime : closingTime;
-    const phase = clamp(sampleTime(project, elapsed) / speed, 0, 1);
+    // Ramp the compression in after the join so the camera starts at the incoming speed.
+    const offset = (scale - 1) * closingTime * closingTime / (finalFrameTime - closingStart);
+    const phase = clamp(sampleTime(project, elapsed + (direction === 'in' ? -offset : offset)) / speed, 0, 1);
     if (phase <= 1e-9) return full(last);
-    return transitionView(project, last, phase, null, null);
+    return transitionView(project, last, phase,
+      direction === 'out' ? getNest(project, last - 1) : null,
+      direction === 'in' ? getNest(project, 0) : null);
   }
   const along = clamp(time, 0, duration);
   let elapsed = (direction === 'in' ? duration - along : along) - HOLD;
@@ -72,8 +81,9 @@ export function timeline(project, time) {
   const step = Math.min(last - 1, Math.floor(rawStep + 1e-9));
   const phase = clamp(rawStep - step, 0, 1);
   if (phase <= 1e-9) return full(step);
-  return transitionView(project, step, phase, step > 0 ? getNest(project, step - 1) : null,
-    step < last - 1 ? getNest(project, step + 1) : null);
+  return transitionView(project, step, phase,
+    step > 0 ? getNest(project, step - 1) : direction === 'in' ? closingNest : null,
+    step < last - 1 ? getNest(project, step + 1) : direction === 'out' ? closingNest : null);
 }
 
 function sampleTime(project, elapsed) {
