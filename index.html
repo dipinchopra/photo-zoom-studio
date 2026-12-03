@@ -11,7 +11,10 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="ratio-picker"><select id="ratio" aria-label="Aspect ratio"></select></div>
+    <div class="topbar-start">
+      <button id="appearance" aria-label="iOS appearance" aria-pressed="false" title="Switch appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button>
+      <div class="ratio-picker"><select id="ratio" aria-label="Aspect ratio"></select></div>
+    </div>
     <button id="export" class="primary" aria-label="Export video" disabled>Export</button>
   </header>
   <main class="studio">

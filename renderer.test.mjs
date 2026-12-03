@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { timeline, durationOf, pairKey, HOLD } from './renderer.mjs';
+import { timeline, durationOf, pairKey, HOLD, timeForPhoto } from './renderer.mjs';
 const photos = Array.from({length:4}, (_,i) => ({ id:i }));
 const settings = [{x:.12,y:.88,size:.24},{x:.91,y:.09,size:.18},{x:.30,y:.70,size:.60}];
 const nests = Object.fromEntries(settings.map((nest,i) => [pairKey(photos[i],photos[i+1]),nest]));
@@ -45,15 +45,34 @@ for (const direction of ['out', 'in']) {
   for (const motion of ['smooth', 'stepped']) {
     const loop = { ...plan, loop: true, direction, motion };
     const loopDuration = durationOf(loop);
-    const first = timeline(loop, 0);
-    assert.equal(first.index, direction === 'out' ? 0 : photos.length - 1);
-    assert.equal(timeline(loop, loopDuration / 2).index, direction === 'out' ? photos.length - 1 : 0);
-    assert.deepEqual(timeline(loop, loopDuration - 1 / 30), first);
-    assert.deepEqual(timeline(loop, loopDuration), first);
-    const outward = timeline(loop, .53);
-    const returning = timeline(loop, loopDuration - .53);
-    assert.equal(outward.index, returning.index);
-    for (const key of ['x', 'y', 'size']) assert.ok(Math.abs(outward[key] - returning[key]) < 1e-9);
+    const orderedIndices = direction === 'out' ? [0, 1, 2, 3] : [3, 2, 1, 0];
+    assert.equal(loopDuration, photos.length * plan.speed);
+    for (const [step, index] of orderedIndices.entries()) {
+      assert.equal(timeForPhoto(loop, index), step * plan.speed);
+      assert.deepEqual(timeline(loop, step * plan.speed), { index, x: 0, y: 0, size: 1 });
+    }
+    assert.deepEqual(timeline(loop, loopDuration), timeline(loop, 0));
+    assert.notDeepEqual(timeline(loop, loopDuration - 4 / 30), timeline(loop, 0));
   }
 }
-console.log('Diagonal handoffs, reverse playback, viewport coverage, stepped motion, and loop seams passed.');
+
+const cyclic = { ...plan, loop: true, nests: { ...nests, [pairKey(photos[3], photos[0])]: { x: .68, y: .34, size: .25 } } };
+const epsilon = 1e-6;
+function viewportInOpeningScene(view) {
+  let width = 1 / view.size;
+  let x = (.5 - view.x) * width;
+  let y = (.5 - view.y) * width;
+  if (view.index === 1) {
+    const nest = settings[0];
+    x = .5 + (x - nest.x) / nest.size;
+    y = .5 + (y - nest.y) / nest.size;
+    width /= nest.size;
+  }
+  return [x, y, width];
+}
+const before = viewportInOpeningScene(timeline(cyclic, durationOf(cyclic) - epsilon));
+const after = viewportInOpeningScene(timeline(cyclic, epsilon));
+for (const [axis, origin] of [.5, .5, 1].entries()) {
+  assert.ok(Math.abs((origin - before[axis]) / epsilon - (after[axis] - origin) / epsilon) < 1e-4);
+}
+console.log('Diagonal handoffs, reverse playback, stepped motion, and seamless circular playback passed.');

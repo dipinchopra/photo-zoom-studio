@@ -1,4 +1,4 @@
-import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, render, timeline, timeForPhoto } from './renderer.mjs';
+import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs';
 import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs';
 
 const $ = id => document.getElementById(id);
@@ -7,6 +7,26 @@ const ctx = canvas.getContext('2d', { alpha: false });
 const frame = $('frame');
 const stage = $('stage');
 const inset = $('inset');
+const appearance = $('appearance');
+const appearanceKey = 'photo-zoom-appearance';
+function applyAppearance(ios) {
+  document.documentElement.dataset.appearance = ios ? 'ios' : 'default';
+  appearance.setAttribute('aria-pressed', ios);
+}
+try {
+  applyAppearance(localStorage.getItem(appearanceKey) === 'ios');
+} catch {
+  applyAppearance(false);
+}
+appearance.onclick = () => {
+  const ios = appearance.getAttribute('aria-pressed') !== 'true';
+  applyAppearance(ios);
+  try {
+    localStorage.setItem(appearanceKey, ios ? 'ios' : 'default');
+  } catch {
+    // The toggle still works for the current session.
+  }
+};
 let project = { schemaVersion: 2, photos: [], nests: {}, ratio: '9:16', direction: 'out', speed: 1.2, easing: 'continuous', motion: 'smooth', loop: false };
 let mode = 'motion';
 let sheetOpen = false;
@@ -25,9 +45,9 @@ let previewCache = new WeakMap();
 const formatTime = seconds => '0:' + seconds.toFixed(2).padStart(5, '0');
 const isSample = () => project.photos.length > 0 && project.photos.every(photo => photo.source);
 const activePhoto = () => project.photos[selected];
-const activePair = () => Math.max(0, selected - 1);
+const activePair = () => project.loop && selected === 0 ? project.photos.length - 1 : Math.max(0, selected - 1);
 const ensureNest = index => {
-  const key = pairKey(project.photos[index], project.photos[index + 1]);
+  const key = pairKey(project.photos[index], project.photos[parentIndex(project, index)]);
   return project.nests[key] ??= defaultNest();
 };
 
@@ -64,7 +84,7 @@ function preview() {
   if (!project.photos.length) return;
   const crop = mode === 'crop';
   const placement = mode === 'placement' && project.photos.length > 1;
-  const opts = crop ? { scene: selected, cropOnly: true } : placement ? { scene: activePair() + 1 } :
+  const opts = crop ? { scene: selected, cropOnly: true } : placement ? { scene: parentIndex(project, activePair()) } :
     { time: position, previewPhoto };
   render(ctx, project, opts);
   if (animation !== null) return;
@@ -174,7 +194,7 @@ function syncPhotoStrip() {
     const thumbnail = tile.querySelector('.photo');
     const active = index === selected;
     thumbnail.classList.toggle('selected', active);
-    thumbnail.classList.toggle('paired', showPair && (index === pair || index === pair + 1));
+    thumbnail.classList.toggle('paired', showPair && (index === pair || index === parentIndex(project, pair)));
     thumbnail.setAttribute('aria-pressed', active);
     tile.querySelector('.remove-photo').hidden = !active;
   }
@@ -205,7 +225,7 @@ function updateSettings() {
   const pair = activePair();
   const hasPair = project.photos.length > 1;
   const nest = hasPair ? getNest(project, pair) : defaultNest();
-  $('placementPair').textContent = hasPair ? 'Photo ' + (pair + 1) + ' → ' + (pair + 2) : 'Add two photos to edit placement.';
+  $('placementPair').textContent = hasPair ? 'Photo ' + (pair + 1) + ' → ' + (parentIndex(project, pair) + 1) : 'Add two photos to edit placement.';
   $('size').value = nest.size;
   $('sizeValue').value = Math.round(nest.size * 100) + '%';
   for (const [id, key] of [['posX', 'x'], ['posY', 'y']]) {
@@ -379,7 +399,7 @@ $('posY').oninput = event => editNest({ y: Number(event.target.value) });
 $('center').onclick = () => editNest({ x: .5, y: .5 });
 $('apply').onclick = () => {
   const { size } = getNest(project, activePair());
-  for (let index = 0; index < project.photos.length - 1; index += 1) {
+  for (let index = 0; index < transitionCount(project); index += 1) {
     clampNest(Object.assign(ensureNest(index), { size }));
   }
   refresh();
@@ -407,7 +427,8 @@ $('resetCrop').onclick = () => editCrop(defaultCrop());
 
 function openPausedInset() {
   if (mode !== 'motion' || animation !== null || project.photos.length < 2) return;
-  selected = Math.max(1, timeline(project, position).index);
+  const scene = timeline(project, position).index;
+  selected = project.loop ? scene : Math.max(1, scene);
   pickMode('placement');
   setSheet(true);
 }
