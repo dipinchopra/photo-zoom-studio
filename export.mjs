@@ -1,10 +1,14 @@
 import { durationOf, EXPORT_FPS as FPS, RATIOS, render } from './renderer.mjs';
 
-export async function exportMovie(project, signal, onProgress) {
+export function exportMovie(project, signal, onProgress) {
+  return encodeMovie(RATIOS[project.ratio], durationOf(project),
+    (ctx, time) => render(ctx, project, { time }), signal, onProgress);
+}
+
+export async function encodeMovie([width, height], duration, draw, signal, onProgress) {
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, canEncodeVideo } =
     await import('./vendor/mediabunny.min.mjs');
   signal.throwIfAborted();
-  const [width, height] = RATIOS[project.ratio];
   if (!(await canEncodeVideo('avc', { width, height }))) {
     throw new Error('H.264 encoding is unavailable at this size. Try a browser with WebCodecs H.264 encoding.');
   }
@@ -20,10 +24,12 @@ export async function exportMovie(project, signal, onProgress) {
   signal.addEventListener('abort', cancel, { once: true });
   try {
     await output.start();
-    const frameCount = Math.round(durationOf(project) * FPS);
+    const frameCount = Math.round(duration * FPS);
     for (let frame = 0; frame < frameCount; frame += 1) {
       signal.throwIfAborted();
-      render(ctx, project, { time: frame / FPS });
+      const drawn = draw(ctx, frame / FPS);
+      if (drawn) await drawn;
+      signal.throwIfAborted();
       await source.add(frame / FPS, 1 / FPS);
       onProgress((frame + 1) / frameCount);
       if (frame % 4 === 0) await new Promise(resolve => setTimeout(resolve, 0));

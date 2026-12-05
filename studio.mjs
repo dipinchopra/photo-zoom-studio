@@ -1,3 +1,4 @@
+import { createMontage } from './montage.mjs';
 import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs';
 import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs';
 
@@ -117,7 +118,7 @@ function previewPhoto(photo) {
 }
 
 function fitFrame() {
-  if (frame.hidden) return;
+  if (frame.hidden || $('zoomStudio').hidden) return;
   const [width, height] = RATIOS[project.ratio];
   const scale = Math.min((stage.clientWidth - 24) / width, (stage.clientHeight - 24) / height);
   const displayWidth = Math.max(1, width * scale);
@@ -518,11 +519,20 @@ $('photos').ondrop = event => {
   movePhoto(draggedPhoto, Number(target.dataset.index));
   draggedPhoto = null;
 };
-$('upload').onclick = () => $('files').click();
-$('files').onchange = event => {
-  const files = Array.from(event.target.files);
-  event.target.value = '';
-  if (files.length) void addPhotos(files);
+const filePicker = $('files');
+let receiveFiles = addPhotos;
+function chooseFiles({ accept, multiple }, receive) {
+  receiveFiles = receive;
+  filePicker.accept = accept;
+  filePicker.multiple = multiple;
+  filePicker.value = '';
+  filePicker.click();
+}
+$('upload').onclick = () => chooseFiles({ accept: 'image/*', multiple: true }, addPhotos);
+filePicker.onchange = () => {
+  const files = Array.from(filePicker.files);
+  filePicker.value = '';
+  if (files.length) void receiveFiles(files);
 };
 function removeSelectedPhoto() {
   if (!activePhoto() || assetTask) return;
@@ -622,13 +632,38 @@ document.addEventListener('keydown', event => {
 });
 
 const dialog = $('exportDialog');
-$('export').onclick = () => {
-  stop();
-  const [width, height] = RATIOS[project.ratio];
-  $('exportDetails').textContent = width + ' × ' + height + ' · 30 fps · ' + durationOf(project).toFixed(2) + ' s · Silent';
+let exportJob;
+function showExport({ size, duration, filename, renderMovie }) {
+  const [width, height] = size;
+  exportJob = { filename, renderMovie };
+  $('exportDetails').textContent = width + ' × ' + height + ' · 30 fps · ' + duration.toFixed(2) + ' s · Silent';
   $('renderProgress').hidden = $('exportStatus').hidden = true;
   dialog.showModal();
+}
+$('export').onclick = () => {
+  stop();
+  showExport({
+    size: RATIOS[project.ratio], duration: durationOf(project),
+    filename: 'photo-zoom-' + project.ratio.replace(':', 'x') + '.mp4',
+    async renderMovie(signal, progress) {
+      const { exportMovie } = await import('./export.mjs');
+      return exportMovie(project, signal, progress);
+    },
+  });
 };
+const montage = createMontage({ notice, showExport, chooseFiles });
+function switchTool(hasMontage) {
+  if (hasMontage === $('zoomStudio').hidden) return;
+  if (hasMontage) stop();
+  $('chooseZoom').setAttribute('aria-pressed', !hasMontage);
+  $('chooseMontage').setAttribute('aria-pressed', hasMontage);
+  $('zoomStudio').hidden = $('export').hidden = $('ratio').parentElement.hidden = hasMontage;
+  $('montageStudio').hidden = $('montageExport').hidden = !hasMontage;
+  montage.setActive(hasMontage);
+  if (!hasMontage) fitFrame();
+}
+$('chooseZoom').onclick = () => switchTool(false);
+$('chooseMontage').onclick = () => switchTool(true);
 $('cancelExport').onclick = () => exportController ? exportController.abort() : dialog.close();
 dialog.addEventListener('cancel', event => {
   if (!exportController) return;
@@ -646,14 +681,14 @@ $('startExport').onclick = async () => {
   $('progress').value = 0;
   $('progressLabel').textContent = 'Rendering… 0%';
   try {
-    const { exportMovie } = await import('./export.mjs');
-    const movie = await exportMovie(project, signal, fraction => {
+    const { filename, renderMovie } = exportJob;
+    const movie = await renderMovie(signal, fraction => {
       $('progress').value = fraction;
       $('progressLabel').textContent = fraction === 1 ? 'Finishing video…' : 'Rendering… ' + Math.floor(fraction * 100) + '%';
     });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(movie);
-    link.download = 'photo-zoom-' + project.ratio.replace(':', 'x') + '.mp4';
+    link.download = filename;
     document.body.append(link);
     link.click();
     link.remove();

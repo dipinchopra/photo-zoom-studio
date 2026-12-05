@@ -5,19 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0d0d0d">
   <meta name="description" content="Create continuous zooms through a sequence of your photos.">
-  <title>Photo Zoom Studio</title>
+  <title>Panoslice</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./studio.mjs"></script>
 </head>
 <body>
+  <nav class="tool-switch segmented" aria-label="Creative tool">
+    <button id="chooseZoom" aria-pressed="true" aria-controls="zoomStudio">Infinite Zoom</button>
+    <button id="chooseMontage" aria-pressed="false" aria-controls="montageStudio">Film Montage</button>
+  </nav>
   <header class="topbar">
     <div class="topbar-start">
       <button id="appearance" aria-label="iOS appearance" aria-pressed="false" title="Switch appearance"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16Z"/></svg></button>
       <div class="ratio-picker"><select id="ratio" aria-label="Aspect ratio"></select></div>
     </div>
+    <button id="montageExport" class="primary" disabled hidden>Export</button>
     <button id="export" class="primary" aria-label="Export video" disabled>Export</button>
   </header>
-  <main class="studio">
+  <main class="studio" id="zoomStudio">
     <section class="workspace" id="workspace">
       <div class="stage" id="stage">
         <div id="frame" class="frame" hidden><canvas id="canvas" aria-label="Nested photo zoom preview"></canvas><div id="inset" hidden><span></span></div></div>
@@ -74,6 +79,41 @@
           <button id="resetCrop" class="secondary">Reset crop</button>
         </section>
       </div>
+      </div>
+    </aside>
+  </main>
+  <main class="studio" id="montageStudio" hidden>
+    <section class="workspace">
+      <div class="stage" id="montageStage">
+        <div class="frame" id="montageFrame" hidden><canvas id="montageCanvas" aria-label="Film Montage preview"></canvas></div>
+        <div class="empty" id="montageEmpty">
+          <p>Add up to 20 photos or videos.</p>
+          <button class="primary" id="montageStart">Add media</button>
+        </div>
+      </div>
+      <div class="transport montage-transport">
+        <button type="button" id="montagePlay" class="play" aria-label="Play montage" disabled>▶</button>
+        <output id="montageClock">0:00.00</output>
+        <input type="range" id="montageSeek" min="0" max="0" step=".001" value="0" aria-label="Montage playback position" disabled>
+        <output id="montageTotal">0:00.00</output>
+      </div>
+      <section class="sequence" aria-label="Montage media">
+        <div class="montage-media-actions">
+          <output id="montageCount">0 / 20</output>
+          <button id="montageShuffle" class="secondary" disabled>Shuffle</button>
+          <button id="montageAdd" class="secondary">+ Add media</button>
+        </div>
+        <div class="photos"><div id="montageItems" class="thumbnails"></div></div>
+      </section>
+    </section>
+    <aside class="inspector montage-inspector" aria-label="Film Montage controls">
+      <div class="montage-toolbar" id="montageTools"></div>
+      <div class="controls" id="montageSheet" hidden>
+        <div class="montage-sheet-header">
+          <h2 class="sheet-title" id="montageSheetTitle"></h2>
+          <button id="montageDone">Done</button>
+        </div>
+        <div class="panel"><section id="montageSettings"></section></div>
       </div>
     </aside>
   </main>

@@ -182,3 +182,41 @@ progress { display: block; width: 100%; accent-color: var(--accent); }
 @media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
   [data-appearance=ios] .inspector { border-radius: 0; }
 }
+
+.tool-switch {
+  width: min(100%, 540px);
+  height: 56px;
+  margin-inline: auto;
+  padding: 8px 12px;
+  background: #0d0d0d;
+  color: white;
+}
+.tool-switch button { min-height: 0; background: #202020; border-color: #333; }
+.tool-switch button[aria-pressed=true] { background: #fff; border-color: #fff; color: #151515; }
+.tool-switch button:focus-visible { outline-color: #fff; }
+.studio { height: calc(100dvh - 112px - env(safe-area-inset-top)); }
+body:has(.expanded-preview) .tool-switch { visibility: hidden; }
+
+.montage-transport { grid-template-columns: auto auto minmax(40px, 1fr) auto; }
+.montage-media-actions { display: flex; align-items: center; gap: 8px; padding: 0 16px; }
+.montage-media-actions output { margin-right: auto; color: var(--muted); font-size: .8rem; }
+#montageStudio .photos { min-height: 91px; }
+.montage-tile { width: 62px; height: 70px; }
+.montage-tile .photo { position: relative; height: 49px; background: var(--control); }
+.montage-tile.current .photo { outline: 1px solid var(--muted); outline-offset: 1px; }
+.montage-tile.moving { opacity: .45; }
+.montage-tile.drop-target { outline: 2px dashed var(--accent); border-radius: 9px; }
+.montage-grip { width: 100%; height: 21px; min-height: 0; line-height: 1; padding: 0; cursor: grab; touch-action: none; }
+.montage-video-mark { position: absolute; bottom: 2px; right: 2px; padding: 0 4px; background: #000b; color: #fff; border-radius: 3px; font-size: .65rem; }
+.montage-toolbar { display: flex; gap: 3px; padding: 6px; }
+.montage-toolbar button { flex: 1; min-width: 0; padding: 4px 1px; font-size: clamp(.68rem, 2.8vw, .875rem); }
+.montage-toolbar button[aria-expanded=true] { background: var(--control); }
+.montage-toolbar small { display: block; color: var(--muted); font-size: .68rem; font-weight: 500; }
+.montage-sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 12px; }
+.montage-sheet-header h2 { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding-block: 4px; }
+.montage-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 560px) {
+  .tool-switch { width: 100%; }
+  #montageStudio .stage { min-height: 66px; }
+  #montageStudio .photos { min-height: 79px; padding-block: 4px; }
+}
