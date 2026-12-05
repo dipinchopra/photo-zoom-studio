@@ -220,3 +220,29 @@ body:has(.expanded-preview) .tool-switch { visibility: hidden; }
   #montageStudio .stage { min-height: 66px; }
   #montageStudio .photos { min-height: 79px; padding-block: 4px; }
 }
+
+#montageCanvas { cursor: grab; touch-action: none; }
+#montageCanvas:active { cursor: grabbing; }
+.montage-video-mark { left: 2px; right: auto; }
+.montage-duration-mark {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: #000c;
+  color: #fff;
+  font-size: .625rem;
+  font-variant-numeric: tabular-nums;
+}
+.montage-media-actions > span { font-size: .8rem; font-weight: 650; }
+.montage-scope { padding: 8px 12px 0; color: var(--ink); }
+.montage-sheet-label { min-width: 0; }
+.montage-sheet-label p {
+  overflow: hidden;
+  padding: 0 16px 4px;
+  color: var(--muted);
+  font-size: .75rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

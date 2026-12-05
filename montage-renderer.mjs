@@ -39,6 +39,21 @@ export function photoCrop(crop, effect, { sampled, step, duration }) {
   }
 }
 
+export function gestureCrop(frame, effect, ratio, crop, from, to, scale) {
+  const image = frame.item.asset;
+  const before = cropGeometry({ image, crop: photoCrop(crop, effect, frame) }, ratio);
+  const zoom = clamp(crop.zoom * scale, 1, 4);
+  const animated = photoCrop({ ...crop, zoom }, effect, frame);
+  const after = cropGeometry({ image, crop: animated }, ratio);
+  const reframe = (axis, fraction) => {
+    const source = before[axis] + (from[axis] - .5) * before[fraction];
+    const half = after[fraction] / 2;
+    const center = clamp(source - (to[axis] - .5) * after[fraction], half, 1 - half);
+    return clamp(center - (animated[axis] - crop[axis]), 0, 1);
+  };
+  return { zoom, x: reframe('x', 'fractionX'), y: reframe('y', 'fractionY') };
+}
+
 export function paintMontage(ctx, image, dimensions, crop, ratio) {
   const { width, height, fractionX, fractionY, x, y } = cropGeometry({ image: dimensions, crop }, ratio);
   ctx.drawImage(image, width * (x - fractionX / 2), height * (y - fractionY / 2),

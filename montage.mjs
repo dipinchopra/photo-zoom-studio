@@ -1,5 +1,5 @@
 import { clamp, defaultCrop } from './renderer.mjs';
-import { MONTAGE_RATIOS, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs';
+import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs';
 import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs';
 
 const LIMIT = 20;
@@ -49,6 +49,9 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   let exporting = false;
   let activeTile;
   let inspectingTrimEnd = false;
+  let cropInputs;
+  const cropPointers = new Map();
+  let cropGesture;
 
   function updateTransport() {
     const total = montageDuration(project);
@@ -80,10 +83,13 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     preview();
   }
 
+  function currentFrame() {
+    return montageFrame(project, Math.min(position, montageDuration(project) - .000001));
+  }
+
   function preview() {
     if (!active || exporting || pending) return;
-    const total = montageDuration(project);
-    const frame = montageFrame(project, Math.min(position, total - .000001));
+    const frame = currentFrame();
     if (!frame) return;
     const tile = strip.children[project.items.indexOf(frame.item)];
     if (activeTile !== tile) {
@@ -97,7 +103,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     const sourceTime = frame.item === selected && inspectingTrimEnd
       ? videoSampleTime(frame.item, Infinity, project.speed) : undefined;
     const isCurrent = () => active && !exporting && revision === state.revision &&
-      montageFrame(project, Math.min(position, total - .000001))?.item === frame.item;
+      currentFrame()?.item === frame.item;
     pending = drawFrame(ctx, project, frame, undefined, { sourceTime, isCurrent }).then(() => {
       lastFrame = state;
     }).catch(error => {
@@ -273,6 +279,75 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     };
   }
 
+  function pointerGeometry() {
+    const [first, second = first] = cropPointers.values();
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((first.x + second.x) / 2 - rect.left) / rect.width,
+      y: ((first.y + second.y) / 2 - rect.top) / rect.height,
+      distance: Math.hypot(first.x - second.x, first.y - second.y),
+    };
+  }
+
+  function rebaseGesture() {
+    cropGesture.from = pointerGeometry();
+    cropGesture.crop = { ...cropGesture.frame.item.crop };
+  }
+
+  canvas.onpointerdown = event => {
+    if (event.button !== 0 || cropPointers.size >= 2 || loading) return;
+    const frame = currentFrame();
+    if (!frame) return;
+    if (!cropGesture) {
+      pause();
+      cropGesture = { frame };
+    }
+    cropPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    canvas.setPointerCapture(event.pointerId);
+    rebaseGesture();
+    event.preventDefault();
+  };
+
+  canvas.onpointermove = event => {
+    if (!cropPointers.has(event.pointerId)) return;
+    cropPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const { frame, from, crop } = cropGesture;
+    const to = pointerGeometry();
+    const rect = canvas.getBoundingClientRect();
+    if (Math.hypot((to.x - from.x) * rect.width, (to.y - from.y) * rect.height) < 2 &&
+        Math.abs(to.distance - from.distance) < 2 && !cropGesture.moved) return;
+    cropGesture.moved = true;
+    const [width, height] = MONTAGE_RATIOS[project.ratio];
+    const scale = from.distance ? to.distance / from.distance : 1;
+    const item = frame.item;
+    item.crop = gestureCrop(frame, isVideo(item) ? 'Still' : project.photoFX, width / height, crop, from, to, scale);
+    if (selected === item) {
+      for (const [key, control] of Object.entries(cropInputs)) control.setValue(item.crop[key]);
+    }
+    invalidate();
+  };
+
+  function finishCrop(event) {
+    if (!cropPointers.delete(event.pointerId)) return;
+    if (cropPointers.size) {
+      rebaseGesture();
+      return;
+    }
+    const { item } = cropGesture.frame;
+    cropGesture = null;
+    if (event.type === 'pointerup' && selected !== item && project.items.includes(item)) openSheet('Item', item);
+  }
+  canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = finishCrop;
+
+  function updateThumbnailDurations() {
+    for (const [index, item] of project.items.entries()) {
+      const edit = strip.children[index].querySelector('.photo');
+      const duration = segmentDuration(project, item).toFixed(1) + 's';
+      edit.querySelector('.montage-duration-mark').textContent = duration;
+      edit.setAttribute('aria-label', 'Edit ' + item.name + ', ' + duration);
+    }
+  }
+
   function renderStrip() {
     strip.replaceChildren(...project.items.map(item => {
       const tile = document.createElement('div');
@@ -282,7 +357,6 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         focusItem(item);
         openSheet('Item', item);
       }, 'photo');
-      edit.setAttribute('aria-label', 'Edit ' + item.name);
       edit.setAttribute('aria-pressed', selected === item);
       if (selected === item) edit.classList.add('selected');
       const image = document.createElement('img');
@@ -295,6 +369,9 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         tag.textContent = '▶';
         edit.append(tag);
       }
+      const duration = document.createElement('span');
+      duration.className = 'montage-duration-mark';
+      edit.append(duration);
       const grip = button('⠿', () => {}, 'montage-grip');
       grip.setAttribute('aria-label', 'Reorder ' + item.name + ' with Left and Right arrow keys');
       grip.disabled = loading;
@@ -302,6 +379,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       enableDrag(grip, tile, item);
       return tile;
     }));
+    updateThumbnailDurations();
   }
 
   const globalControls = {
@@ -347,7 +425,10 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     };
     row.append(heading, input);
     settings.append(row);
-    return { input, output };
+    return { input, setValue(next) {
+      input.value = next;
+      output.value = format(next);
+    } };
   }
 
   function choices(label, options, current, onChange, format = String) {
@@ -377,6 +458,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     const [key, format] = globalControls[sheet];
     const set = value => {
       project[key] = value;
+      if (key === 'duration') updateThumbnailDurations();
       if (sheet === 'Duration' && playback) {
         pause();
         play();
@@ -407,22 +489,30 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       item.crop[key] = value;
       focusItem(item);
     };
-    range('Crop zoom', 1, 4, .01, item.crop.zoom, value => value.toFixed(2) + '×', setCrop('zoom'));
+    const hint = document.createElement('p');
+    hint.className = 'hint';
+    hint.textContent = 'Drag the preview to reposition. Pinch to zoom.';
+    settings.append(hint);
     const percent = value => Math.round(value * 100) + '%';
-    range('Horizontal position', 0, 1, .01, item.crop.x, percent, setCrop('x'));
-    range('Vertical position', 0, 1, .01, item.crop.y, percent, setCrop('y'));
+    cropInputs = {
+      zoom: range('Crop zoom', 1, 4, .01, item.crop.zoom, value => value.toFixed(2) + '×', setCrop('zoom')),
+      x: range('Horizontal position', 0, 1, .01, item.crop.x, percent, setCrop('x')),
+      y: range('Vertical position', 0, 1, .01, item.crop.y, percent, setCrop('y')),
+    };
     actions(button('Reset crop', () => {
       item.crop = defaultCrop();
       focusItem(item);
       renderSettings();
     }));
-    range('Item duration', .3, 3, .1, segmentDuration(project, item), seconds, value => {
+    range('Clip duration', .3, 3, .1, segmentDuration(project, item), seconds, value => {
       item.duration = value;
+      updateThumbnailDurations();
       focusItem(item);
       resetDuration.disabled = false;
     });
-    const resetDuration = button('Use global duration', () => {
+    const resetDuration = button('Use montage duration', () => {
       item.duration = null;
+      updateThumbnailDurations();
       focusItem(item);
       renderSettings();
     });
@@ -469,7 +559,9 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     selected = item;
     inspectingTrimEnd = false;
     $('montageSheet').hidden = !name;
-    $('montageSheetTitle').textContent = item?.name ?? name ?? '';
+    $('montageSheetTitle').textContent = item ? 'Clip settings' : name ?? '';
+    $('montageClipName').textContent = item?.name ?? '';
+    $('montageClipName').hidden = !item;
     renderSettings();
     toolbar();
     renderStrip();
