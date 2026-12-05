@@ -1,6 +1,6 @@
-import { createMontage } from './montage.mjs?v=20261206-01';
-import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs?v=20261206-01';
-import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs?v=20261206-01';
+import { createMontage } from './montage.mjs?v=20261206-02';
+import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs?v=20261206-02';
+import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs?v=20261206-02';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas');
@@ -634,9 +634,20 @@ document.addEventListener('keydown', event => {
 
 const dialog = $('exportDialog');
 let exportJob;
-function showExport({ size, duration, filename, note = '', renderMovie }) {
+const saveExport = $('saveExport');
+dialog.addEventListener('close', () => {
+  if (saveExport.hasAttribute('href')) {
+    const url = saveExport.href;
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    saveExport.removeAttribute('href');
+  }
+  saveExport.hidden = true;
+});
+function showExport({ size, duration, filename, note = '', renderMovie, saveWithTap = false }) {
   const [width, height] = size;
-  exportJob = { filename, renderMovie };
+  exportJob = { filename, renderMovie, saveWithTap };
+  $('startExport').hidden = false;
+  $('startExport').textContent = saveWithTap ? 'Create MP4' : 'Download MP4';
   $('exportDetails').textContent = width + ' × ' + height + ' · 30 fps · ' + duration.toFixed(2) + ' s · Silent';
   $('exportNote').textContent = note;
   $('exportNote').hidden = !note;
@@ -649,7 +660,7 @@ $('export').onclick = () => {
     size: RATIOS[project.ratio], duration: durationOf(project),
     filename: 'photo-zoom-' + project.ratio.replace(':', 'x') + '.mp4',
     async renderMovie(signal, progress) {
-      const { exportMovie } = await import('./export.mjs?v=20261206-01');
+      const { exportMovie } = await import('./export.mjs?v=20261206-02');
       return exportMovie(project, signal, progress);
     },
   });
@@ -682,14 +693,24 @@ $('startExport').onclick = async () => {
   $('cancelExport').textContent = 'Cancel export';
   $('exportStatus').hidden = true;
   $('renderProgress').hidden = false;
-  $('progress').value = 0;
-  $('progressLabel').textContent = 'Rendering… 0%';
+  $('progress').removeAttribute('value');
+  $('progressLabel').textContent = 'Preparing video…';
   try {
-    const { filename, renderMovie } = exportJob;
+    const { filename, renderMovie, saveWithTap } = exportJob;
     const movie = await renderMovie(signal, fraction => {
       $('progress').value = fraction;
       $('progressLabel').textContent = fraction === 1 ? 'Finishing video…' : 'Rendering… ' + Math.floor(fraction * 100) + '%';
     });
+    if (saveWithTap) {
+      saveExport.href = URL.createObjectURL(movie);
+      saveExport.download = filename;
+      saveExport.hidden = false;
+      $('startExport').hidden = true;
+      $('exportStatus').textContent = 'Your video is ready.';
+      $('exportStatus').hidden = false;
+      saveExport.focus();
+      return;
+    }
     const link = document.createElement('a');
     link.href = URL.createObjectURL(movie);
     link.download = filename;

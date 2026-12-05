@@ -1,8 +1,8 @@
-import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs?v=20261206-01';
-import { clamp, defaultCrop } from './renderer.mjs?v=20261206-01';
-import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs?v=20261206-01';
-import { applyMontageFilters } from './montage-filters.mjs?v=20261206-01';
-import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs?v=20261206-01';
+import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs?v=20261206-02';
+import { clamp, defaultCrop } from './renderer.mjs?v=20261206-02';
+import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs?v=20261206-02';
+import { applyMontageFilters } from './montage-filters.mjs?v=20261206-02';
+import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs?v=20261206-02';
 
 const LIMIT = 20;
 const PREVIEW_TRACKS = ['001.mp3', '002.mp3', '004.mp3', '005.mp3', '007.mp3', 'Original audio-5M0DW2.mp3'];
@@ -54,6 +54,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   let sheet = null;
   let selected = null;
   let loading = false;
+  let preparingPreview = false;
   let exporting = false;
   let activeTile;
   let inspectingTrimEnd = false;
@@ -63,7 +64,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
 
   function updateTransport() {
     const total = montageDuration(project);
-    $('montageSeek').disabled = $('montagePlay').disabled = !total;
+    $('montageSeek').disabled = $('montagePlay').disabled = loading || !total;
     $('montageSeek').max = total;
     $('montageSeek').value = position;
     $('montageClock').value = formatTime(position);
@@ -96,7 +97,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   }
 
   function preview() {
-    if (!active || exporting || pending) return;
+    if (!active || exporting || pending || (loading && !preparingPreview)) return;
     const frame = currentFrame();
     if (!frame) return;
     const tile = strip.children[project.items.indexOf(frame.item)];
@@ -236,7 +237,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
 
   function refresh() {
     const count = project.items.length;
-    $('montageEmpty').hidden = Boolean(count);
+    $('montageEmpty').hidden = loading || Boolean(count);
     $('montageFrame').hidden = !count;
     $('montageAdd').disabled = loading || count >= LIMIT;
     $('montageStart').disabled = loading;
@@ -253,38 +254,69 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   async function addMedia(files, target) {
     if (!files.length || loading) return;
     const capacity = target ? 1 : LIMIT - project.items.length;
+    const batch = files.slice(0, capacity);
+    if (!batch.length) return;
+    const loader = $('montageLoader');
+    const loadText = $('montageLoadingText');
+    const progress = $('montageLoadProgress');
     let failed = 0;
     let firstAdded;
     loading = true;
+    loader.hidden = false;
+    loadText.textContent = 'Opening 0 of ' + batch.length + ' files…';
+    progress.max = batch.length;
+    progress.value = 0;
+    $('montageFrame').setAttribute('aria-busy', 'true');
+    $('montageTools').inert = $('montageSettings').inert = true;
     pause();
     renderSettings();
     refresh();
-    for (const file of files.slice(0, capacity)) {
-      try {
-        const asset = await loadMontageMedia(file);
-        const item = newItem(file, asset);
-        if (target) {
-          const index = project.items.indexOf(target);
-          if (index === -1) {
-            releaseMontageMedia(asset);
-            break;
+    try {
+      // Let the browser paint the loader before the first image decode.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await pending;
+      for (const [index, file] of batch.entries()) {
+        try {
+          const asset = await loadMontageMedia(file);
+          const item = newItem(file, asset);
+          if (target) {
+            const position = project.items.indexOf(target);
+            if (position === -1) {
+              releaseMontageMedia(asset);
+              break;
+            }
+            item.duration = target.duration;
+            project.items[position] = item;
+            openSheet(null);
+            retire(target.asset);
+          } else {
+            project.items.push(item);
           }
-          item.duration = target.duration;
-          project.items[index] = item;
-          openSheet(null);
-          retire(target.asset);
-        } else {
-          project.items.push(item);
+          firstAdded ??= item;
+        } catch {
+          failed++;
         }
-        firstAdded ??= item;
-      } catch {
-        failed++;
+        progress.value = index + 1;
+        loadText.textContent = 'Opening ' + (index + 1) + ' of ' + batch.length + ' files…';
       }
+      if (firstAdded) {
+        loadText.textContent = 'Creating montage preview…';
+        progress.removeAttribute('value');
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        preparingPreview = true;
+        focusItem(firstAdded);
+        refresh();
+        while (pending) await pending;
+      }
+    } finally {
+      preparingPreview = false;
+      loading = false;
+      loader.hidden = true;
+      $('montageFrame').removeAttribute('aria-busy');
+      $('montageTools').inert = $('montageSettings').inert = false;
+      renderSettings();
+      refresh();
     }
-    loading = false;
-    renderSettings();
-    if (firstAdded) focusItem(firstAdded);
-    refresh();
     strip.children[project.items.indexOf(firstAdded)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (failed) notice(failed + (failed === 1 ? ' file could not be opened.' : ' files could not be opened.'));
     else if (files.length > capacity) notice('A montage can contain up to 20 items.');
@@ -764,11 +796,12 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       duration: montageDuration(project),
       filename: 'film-montage-' + project.ratio.replace(':', 'x') + '.mp4',
       note: 'For copyright reasons, this video will be saved without audio.',
+      saveWithTap: matchMedia('(pointer: coarse)').matches,
       async renderMovie(signal, progress) {
         exporting = true;
         try {
           await pending;
-          const { encodeMovie } = await import('./export.mjs?v=20261206-01');
+          const { encodeMovie } = await import('./export.mjs?v=20261206-02');
           return await encodeMovie(MONTAGE_RATIOS[project.ratio], montageDuration(project),
             (context, time) => drawFrame(context, project, montageFrame(project, time), signal),
             signal, progress);

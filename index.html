@@ -6,9 +6,9 @@
   <meta name="theme-color" content="#0d0d0d">
   <meta name="description" content="Create infinite zooms and film montages in your browser.">
   <title>Panoslice</title>
-  <link rel="icon" href="./favicon.svg?v=20261206-01" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=20261206-01">
-  <script type="module" src="./studio.mjs?v=20261206-01"></script>
+  <link rel="icon" href="./favicon.svg?v=20261206-02" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css?v=20261206-02">
+  <script type="module" src="./studio.mjs?v=20261206-02"></script>
 </head>
 <body>
   <nav class="tool-switch segmented" aria-label="Creative tool">
@@ -87,6 +87,13 @@
     <section class="workspace">
       <div class="stage" id="montageStage">
         <div class="frame" id="montageFrame" hidden><canvas id="montageCanvas" aria-label="Film Montage preview"></canvas></div>
+        <div id="montageLoader" class="montage-loader" hidden>
+          <div class="montage-loader-card">
+            <div class="loader-spinner" aria-hidden="true"></div>
+            <p id="montageLoadingText" role="status" aria-live="polite">Preparing montage…</p>
+            <progress id="montageLoadProgress" aria-label="Media import progress"></progress>
+          </div>
+        </div>
         <div class="empty" id="montageEmpty">
           <p>Add up to 20 photos or videos.</p>
           <button class="primary" id="montageStart">Add media</button>
@@ -125,7 +132,7 @@
   <input id="files" type="file" accept="image/*" multiple hidden>
   <dialog id="exportDialog">
     <div class="dialog-content"><h2>Export video</h2><p id="exportDetails"></p><p id="exportNote" hidden></p><div id="renderProgress" hidden><label for="progress" id="progressLabel">Rendering…</label><progress id="progress" max="1" value="0"></progress></div>
-      <p id="exportStatus" role="status" hidden></p><div class="dialog-actions"><button id="cancelExport" class="secondary">Close</button><button id="startExport" class="primary">Download MP4</button></div></div>
+      <p id="exportStatus" role="status" hidden></p><div class="dialog-actions"><button id="cancelExport" class="secondary">Close</button><button id="startExport" class="primary">Download MP4</button><a id="saveExport" class="primary export-save" hidden>Save MP4</a></div></div>
   </dialog>
 </body>
 </html>

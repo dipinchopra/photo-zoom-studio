@@ -1,4 +1,4 @@
-import { decodePhoto } from './storage.mjs?v=20261206-01';
+import { decodePhoto } from './storage.mjs?v=20261206-02';
 
 function waitForMedia(video, event, signal) {
   signal?.throwIfAborted();
@@ -20,10 +20,39 @@ function waitForMedia(video, event, signal) {
   });
 }
 
+function scaledCanvas(source, width, height, scale) {
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function thumbnail(source, width, height) {
+  return scaledCanvas(source, width, height, 144 / Math.max(width, height)).toDataURL('image/jpeg', .8);
+}
+
 export async function loadMontageMedia(blob) {
-  if (blob.type.startsWith('image/')) {
+  if (blob.type.startsWith('image/') ||
+      (!blob.type.startsWith('video/') && /\.(avif|bmp|gif|heic|heif|jpe?g|png|webp)$/i.test(blob.name))) {
     const { url, image } = await decodePhoto({ blob });
-    return { url, source: image, width: image.naturalWidth, height: image.naturalHeight };
+    const { naturalWidth, naturalHeight } = image;
+    try {
+      // Full-resolution camera photos can exhaust canvas memory in a 20-item mobile montage.
+      const scale = Math.min(1, 2560 / Math.max(naturalWidth, naturalHeight),
+        Math.sqrt(4_000_000 / (naturalWidth * naturalHeight)));
+      const source = scale < 1 ? scaledCanvas(image, naturalWidth, naturalHeight, scale) : image;
+      const width = source.naturalWidth ?? source.width;
+      const height = source.naturalHeight ?? source.height;
+      const poster = thumbnail(source, width, height);
+      if (source !== image) URL.revokeObjectURL(url);
+      return { url: source === image ? url : null, source, width, height, poster };
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      throw error;
+    }
   }
   const url = URL.createObjectURL(blob);
   const video = document.createElement('video');
@@ -37,13 +66,8 @@ export async function loadMontageMedia(blob) {
     if (!(Number.isFinite(video.duration) && video.duration > 0 && video.videoWidth)) {
       throw new Error('The video needs a finite duration and a video track.');
     }
-    const poster = document.createElement('canvas');
-    const scale = 144 / Math.max(video.videoWidth, video.videoHeight);
-    poster.width = Math.max(1, Math.round(video.videoWidth * scale));
-    poster.height = Math.max(1, Math.round(video.videoHeight * scale));
-    poster.getContext('2d').drawImage(video, 0, 0, poster.width, poster.height);
-    return { url, source: video, poster: poster.toDataURL('image/jpeg', .8),
-      width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+    const { videoWidth: width, videoHeight: height } = video;
+    return { url, source: video, poster: thumbnail(video, width, height), width, height, duration: video.duration };
   } catch (error) {
     releaseMontageMedia({ url, source: video, duration: 0 });
     throw error;
@@ -55,7 +79,8 @@ export function releaseMontageMedia(asset) {
     asset.source.removeAttribute('src');
     asset.source.load();
   }
-  URL.revokeObjectURL(asset.url);
+  if (asset.url) URL.revokeObjectURL(asset.url);
+  else asset.source.width = asset.source.height = 1;
 }
 
 export async function seekMontageVideo(video, time, signal) {

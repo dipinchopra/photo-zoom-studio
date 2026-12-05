@@ -1,4 +1,4 @@
-import { RATIOS, clamp, cropGeometry } from './renderer.mjs?v=20261206-01';
+import { RATIOS, clamp, cropGeometry } from './renderer.mjs?v=20261206-02';
 
 export const MONTAGE_RATIOS = { ...RATIOS, '1:1': [1080, 1080] };
 export const segmentDuration = (project, item) => item.duration ?? project.duration;

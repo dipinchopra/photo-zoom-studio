@@ -244,3 +244,43 @@ body:has(.expanded-preview) .tool-switch { visibility: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.montage-loader {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  background: var(--page);
+}
+.montage-loader-card {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  width: min(100% - 32px, 245px);
+  padding: 16px;
+  text-align: center;
+}
+.loader-spinner {
+  width: 30px;
+  height: 30px;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: loader-spin .8s linear infinite;
+}
+.montage-loader-card progress { height: 6px; }
+@keyframes loader-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) {
+  .loader-spinner { animation: none; }
+}
+.export-save {
+  display: inline-grid;
+  place-items: center;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  font-size: .875rem;
+  font-weight: 650;
+  text-decoration: none;
+}
