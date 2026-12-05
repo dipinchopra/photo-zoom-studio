@@ -1,6 +1,6 @@
-import { createMontage } from './montage.mjs';
-import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs';
-import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs';
+import { createMontage } from './montage.mjs?v=20261206-01';
+import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs?v=20261206-01';
+import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs?v=20261206-01';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas');
@@ -649,7 +649,7 @@ $('export').onclick = () => {
     size: RATIOS[project.ratio], duration: durationOf(project),
     filename: 'photo-zoom-' + project.ratio.replace(':', 'x') + '.mp4',
     async renderMovie(signal, progress) {
-      const { exportMovie } = await import('./export.mjs');
+      const { exportMovie } = await import('./export.mjs?v=20261206-01');
       return exportMovie(project, signal, progress);
     },
   });
@@ -667,6 +667,7 @@ function switchTool(hasMontage) {
 }
 $('chooseZoom').onclick = () => switchTool(false);
 $('chooseMontage').onclick = () => switchTool(true);
+if (new URLSearchParams(location.search).get('tool') === 'montage') switchTool(true);
 $('cancelExport').onclick = () => exportController ? exportController.abort() : dialog.close();
 dialog.addEventListener('cancel', event => {
   if (!exportController) return;

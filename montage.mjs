@@ -1,8 +1,8 @@
-import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs';
-import { clamp, defaultCrop } from './renderer.mjs';
-import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs';
-import { applyMontageFilters } from './montage-filters.mjs';
-import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs';
+import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs?v=20261206-01';
+import { clamp, defaultCrop } from './renderer.mjs?v=20261206-01';
+import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs?v=20261206-01';
+import { applyMontageFilters } from './montage-filters.mjs?v=20261206-01';
+import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs?v=20261206-01';
 
 const LIMIT = 20;
 const PREVIEW_TRACKS = ['001.mp3', '002.mp3', '004.mp3', '005.mp3', '007.mp3', 'Original audio-5M0DW2.mp3'];
@@ -768,7 +768,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         exporting = true;
         try {
           await pending;
-          const { encodeMovie } = await import('./export.mjs');
+          const { encodeMovie } = await import('./export.mjs?v=20261206-01');
           return await encodeMovie(MONTAGE_RATIOS[project.ratio], montageDuration(project),
             (context, time) => drawFrame(context, project, montageFrame(project, time), signal),
             signal, progress);

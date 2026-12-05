@@ -1,4 +1,4 @@
-import { decodePhoto } from './storage.mjs';
+import { decodePhoto } from './storage.mjs?v=20261206-01';
 
 function waitForMedia(video, event, signal) {
   signal?.throwIfAborted();
