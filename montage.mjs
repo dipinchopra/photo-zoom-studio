@@ -439,8 +439,19 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     Filters: ['color', value => project.grain ? value + ' + grain' : value],
     Audio: ['audio', () => track ? 'Preview on' : 'Add track'],
   };
-  for (const label of Object.keys(globalControls)) {
-    const control = button(label, () => openSheet(sheet === label ? null : label), '');
+  const toolIcons = {
+    Motion: 'M3 12h3l2-5 4 10 4-10 2 5h3',
+    Duration: 'M12 8v4l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+    Speed: 'M4.4 18a9 9 0 1 1 15.2 0H4.4Zm7.6-3 4-5',
+    Ratio: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm2 5V8h3m4 8h3v-2',
+    'Photo FX': 'M12 3 14.4 9.6 21 12l-6.6 2.4L12 21l-2.4-6.6L3 12l6.6-2.4L12 3Z',
+    Filters: 'M4 6h4m4 0h8M8 4v4m-4 4h10m4 0h2m-6-2v4M4 18h4m4 0h8m-12-2v4',
+    Audio: 'M10 18V5l10-2v13M10 18c0 1.1-1.4 2-3 2s-3-.9-3-2 1.4-2 3-2 3 .9 3 2Zm10-2c0 1.1-1.4 2-3 2s-3-.9-3-2 1.4-2 3-2 3 .9 3 2Z',
+  };
+  for (const [label, path] of Object.entries(toolIcons)) {
+    const control = button('', () => openSheet(sheet === label ? null : label), '');
+    control.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + path + '"/></svg>';
+    control.setAttribute('aria-label', label);
     control.dataset.control = label;
     control.setAttribute('aria-controls', 'montageSheet');
     $('montageTools').append(control);
@@ -450,9 +461,9 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     for (const control of $('montageTools').children) {
       const label = control.dataset.control;
       const [key, format] = globalControls[label];
-      const value = document.createElement('small');
-      value.textContent = format(project[key]);
-      control.replaceChildren(label, value);
+      const value = format(project[key]);
+      control.title = label + ' · ' + value;
+      control.setAttribute('aria-description', value);
       control.setAttribute('aria-expanded', String(label === sheet));
       control.hidden = label === 'Photo FX' && !project.items.some(item => !isVideo(item));
     }
@@ -635,7 +646,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     selected = item;
     inspectingTrimEnd = false;
     $('montageSheet').hidden = !name;
-    $('montageSheetTitle').textContent = item ? 'Clip settings' : name ?? '';
+    $('montageSheetTitle').textContent = item ? 'Clip settings' : name ? 'Montage settings · ' + name : '';
     $('montageClipName').textContent = item?.name ?? '';
     $('montageClipName').hidden = !item;
     renderSettings();
