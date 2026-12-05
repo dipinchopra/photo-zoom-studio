@@ -246,3 +246,6 @@ body:has(.expanded-preview) .tool-switch { visibility: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.montage-toolbar { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.montage-track-name { margin-top: 8px; font-size: .85rem; overflow-wrap: anywhere; }

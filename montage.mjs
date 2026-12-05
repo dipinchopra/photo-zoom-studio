@@ -1,5 +1,6 @@
 import { clamp, defaultCrop } from './renderer.mjs';
 import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs';
+import { applyMontageFilters } from './montage-filters.mjs';
 import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs';
 
 const LIMIT = 20;
@@ -29,13 +30,16 @@ async function drawFrame(ctx, project, frame, signal, previewOptions) {
   if (previewOptions && !previewOptions.isCurrent()) return;
   const crop = isVideo(item) ? item.crop : photoCrop(item.crop, project.photoFX, frame);
   paintMontage(ctx, item.asset.source, item.asset, crop, width / height);
+  applyMontageFilters(ctx, project.color, project.grain, frame.step, width);
 }
 
 export function createMontage({ notice, showExport, chooseFiles }) {
-  const project = { items: [], fps: 8, duration: 1, speed: 1, ratio: '4:3', photoFX: 'Still' };
+  const project = { items: [], fps: 8, duration: 1, speed: 1, ratio: '4:3', photoFX: 'Still', color: 'Original', grain: 0 };
   const canvas = $('montageCanvas');
   const ctx = canvas.getContext('2d', { alpha: false });
   const strip = $('montageItems');
+  const audio = document.createElement('audio');
+  let track = null;
   const settings = $('montageSettings');
   let active = false;
   let position = 0;
@@ -97,7 +101,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       tile?.classList.add('current');
       activeTile = tile;
     }
-    const step = !isVideo(frame.item) && project.photoFX === 'Still' ? 0 : frame.step;
+    const step = !isVideo(frame.item) && project.photoFX === 'Still' && !project.grain ? 0 : frame.step;
     if (lastFrame?.item === frame.item && lastFrame.step === step && lastFrame.revision === revision) return;
     const state = { item: frame.item, step, revision };
     const sourceTime = frame.item === selected && inspectingTrimEnd
@@ -119,6 +123,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   function pause() {
     if (playback) cancelAnimationFrame(playback.id);
     playback = null;
+    audio.pause();
     updateTransport();
   }
 
@@ -128,13 +133,56 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     if (position >= total) position = 0;
     const origin = performance.now() - position * 1000;
     function tick(now) {
-      position = ((now - origin) / 1000) % montageDuration(project);
+      const next = ((now - origin) / 1000) % montageDuration(project);
+      const looped = next < position;
+      position = next;
+      syncAudio(looped);
       updateTransport();
       preview();
       playback.id = requestAnimationFrame(tick);
     }
     playback = { id: requestAnimationFrame(tick) };
+    syncAudio(true);
     updateTransport();
+  }
+
+  function syncAudio(restart) {
+    if (!track || !Number.isFinite(audio.duration)) return;
+    if (position >= audio.duration) {
+      audio.pause();
+      return;
+    }
+    if (restart || Math.abs(audio.currentTime - position) > .2) audio.currentTime = position;
+    if (restart) void audio.play().catch(error => {
+      if (error.name !== 'AbortError') notice('The audio preview could not play.');
+    });
+  }
+
+  audio.onloadedmetadata = () => {
+    if (playback) syncAudio(true);
+  };
+  audio.onerror = () => {
+    clearTrack();
+    notice('This audio file could not be opened.');
+  };
+
+  function clearTrack() {
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+    if (track) URL.revokeObjectURL(track.url);
+    track = null;
+    toolbar();
+    if (sheet === 'Audio') renderSettings();
+  }
+
+  function selectTrack([file]) {
+    if (!file) return;
+    clearTrack();
+    track = { name: file.name, url: URL.createObjectURL(file) };
+    audio.src = track.url;
+    toolbar();
+    if (sheet === 'Audio') renderSettings();
   }
 
   function invalidate() {
@@ -388,6 +436,8 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     Speed: ['speed', value => value + '×'],
     Ratio: ['ratio', String],
     'Photo FX': ['photoFX', String],
+    Filters: ['color', value => project.grain ? value + ' + grain' : value],
+    Audio: ['audio', () => track ? 'Preview on' : 'Add track'],
   };
   for (const label of Object.keys(globalControls)) {
     const control = button(label, () => openSheet(sheet === label ? null : label), '');
@@ -473,6 +523,32 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       case 'Speed': choices('Video playback speed', [.5, 1, 1.5, 2], project.speed, set, format); break;
       case 'Ratio': choices('Aspect ratio', ['9:16', '16:9', '4:3', '3:4', '4:5', '1:1'], project.ratio, set); break;
       case 'Photo FX': choices('Photo animation', ['Still', 'Zoom In', 'Zoom Out', 'Pan', 'Film Jitter'], project.photoFX, set); break;
+      case 'Filters':
+        choices('Color filter', ['Original', 'Warm', 'Cool', 'Mono', 'Fade'], project.color, set);
+        range('Film grain', 0, 100, 5, project.grain, value => value + '%', value => {
+          project.grain = value;
+          invalidate();
+          toolbar();
+        });
+        break;
+      case 'Audio': {
+        const hint = document.createElement('p');
+        hint.className = 'hint';
+        hint.textContent = 'Play the montage to hear your track. Downloads are saved without audio for copyright reasons.';
+        settings.append(hint);
+        if (track) {
+          const name = document.createElement('p');
+          name.className = 'montage-track-name';
+          name.textContent = track.name;
+          settings.append(name);
+        }
+        const pick = button(track ? 'Replace audio' : 'Choose audio', () => {
+          chooseFiles({ accept: 'audio/*', multiple: false }, selectTrack);
+        });
+        if (track) actions(pick, button('Remove audio', clearTrack));
+        else actions(pick);
+        break;
+      }
     }
   }
 
