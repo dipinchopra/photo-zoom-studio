@@ -633,10 +633,12 @@ document.addEventListener('keydown', event => {
 
 const dialog = $('exportDialog');
 let exportJob;
-function showExport({ size, duration, filename, renderMovie }) {
+function showExport({ size, duration, filename, note = '', renderMovie }) {
   const [width, height] = size;
   exportJob = { filename, renderMovie };
   $('exportDetails').textContent = width + ' × ' + height + ' · 30 fps · ' + duration.toFixed(2) + ' s · Silent';
+  $('exportNote').textContent = note;
+  $('exportNote').hidden = !note;
   $('renderProgress').hidden = $('exportStatus').hidden = true;
   dialog.showModal();
 }

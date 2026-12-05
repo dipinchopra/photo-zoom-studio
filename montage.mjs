@@ -506,6 +506,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       size: MONTAGE_RATIOS[project.ratio],
       duration: montageDuration(project),
       filename: 'film-montage-' + project.ratio.replace(':', 'x') + '.mp4',
+      note: 'For copyright reasons, this video will be saved without audio.',
       async renderMovie(signal, progress) {
         exporting = true;
         try {
