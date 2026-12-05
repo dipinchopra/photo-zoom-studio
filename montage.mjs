@@ -1,9 +1,11 @@
+import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs';
 import { clamp, defaultCrop } from './renderer.mjs';
 import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs';
 import { applyMontageFilters } from './montage-filters.mjs';
 import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs';
 
 const LIMIT = 20;
+const PREVIEW_TRACKS = ['001.mp3', '002.mp3', '004.mp3', '005.mp3', '007.mp3', 'Original audio-5M0DW2.mp3'];
 const $ = id => document.getElementById(id);
 const formatTime = time => '0:' + time.toFixed(2).padStart(5, '0');
 const isVideo = item => item.asset.duration !== undefined;
@@ -40,6 +42,8 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   const strip = $('montageItems');
   const audio = document.createElement('audio');
   let track = null;
+  let audioLibrary = [];
+  let libraryChanged = false;
   const settings = $('montageSettings');
   let active = false;
   let position = 0;
@@ -170,20 +174,46 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
-    if (track) URL.revokeObjectURL(track.url);
+    if (track?.file) URL.revokeObjectURL(track.url);
     track = null;
     toolbar();
     if (sheet === 'Audio') renderSettings();
   }
 
-  function selectTrack([file]) {
-    if (!file) return;
+  function setTrack(next) {
     clearTrack();
-    track = { name: file.name, url: URL.createObjectURL(file) };
+    track = next;
     audio.src = track.url;
     toolbar();
     if (sheet === 'Audio') renderSettings();
   }
+
+  function selectTrack([file]) {
+    if (file) setTrack({ file, name: file.name, url: URL.createObjectURL(file) });
+  }
+
+  function updateAudioLibrary(files) {
+    libraryChanged = true;
+    audioLibrary = files;
+    void saveAudioLibrary(files).catch(() => notice('The browser could not remember the Audio folder. You can still use it in this session.'));
+  }
+
+  function openAudioFolder(files) {
+    const audioFiles = files.filter(file => file.type.startsWith('audio/') || /\.mp3$/i.test(file.name))
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    if (!audioFiles.length) {
+      notice('No audio files were found in that folder.');
+      return;
+    }
+    updateAudioLibrary(audioFiles);
+    selectTrack([audioFiles[0]]);
+  }
+
+  void loadAudioLibrary().then(files => {
+    if (libraryChanged || !files?.length) return;
+    audioLibrary = files;
+    if (sheet === 'Audio') renderSettings();
+  }).catch(() => {});
 
   function invalidate() {
     revision++;
@@ -547,17 +577,65 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         hint.className = 'hint';
         hint.textContent = 'Play the montage to hear your track. Downloads are saved without audio for copyright reasons.';
         settings.append(hint);
-        if (track) {
-          const name = document.createElement('p');
-          name.className = 'montage-track-name';
-          name.textContent = track.name;
-          settings.append(name);
+        const label = document.createElement('label');
+        label.className = 'range-label';
+        label.htmlFor = 'montageTrack';
+        label.textContent = 'Preview track';
+        const list = document.createElement('select');
+        list.id = 'montageTrack';
+        list.append(new Option('Choose a track', ''));
+        const featured = document.createElement('optgroup');
+        featured.label = 'Included tracks';
+        featured.append(...PREVIEW_TRACKS.map(name => new Option(name, 'included:' + name)));
+        list.append(featured);
+        if (audioLibrary.length) {
+          const local = document.createElement('optgroup');
+          local.label = 'Your Audio folder';
+          local.append(...audioLibrary.map((file, index) => new Option(file.name, 'local:' + index)));
+          list.append(local);
         }
-        const pick = button(track ? 'Replace audio' : 'Choose audio', () => {
+        if (track?.included) {
+          list.value = 'included:' + track.name;
+        } else if (track?.file) {
+          const index = audioLibrary.indexOf(track.file);
+          if (index < 0) {
+            list.add(new Option(track.name, 'custom'));
+            list.value = 'custom';
+          } else {
+            list.value = 'local:' + index;
+          }
+        }
+        list.onchange = () => {
+          const [source, selection] = list.value.split(':');
+          if (source === 'included') {
+            setTrack({ included: true, name: selection, url: new URL('./audio/' + encodeURIComponent(selection), import.meta.url).href });
+          } else if (source === 'local') {
+            selectTrack([audioLibrary[Number(selection)]]);
+          } else if (!source) {
+            clearTrack();
+          }
+          settings.querySelector('select')?.focus();
+        };
+        settings.append(label, list);
+        const folder = button(audioLibrary.length ? 'Change Audio folder' : 'Open Audio folder', () => {
+          chooseFiles({ accept: '', multiple: true, directory: true }, openAudioFolder);
+        });
+        const pick = button('Choose audio', () => {
           chooseFiles({ accept: 'audio/*', multiple: false }, selectTrack);
         });
-        if (track) actions(pick, button('Remove audio', clearTrack));
-        else actions(pick);
+        actions(folder, pick);
+        if (track || audioLibrary.length) {
+          const remove = button('Remove audio', clearTrack);
+          remove.disabled = !track;
+          const forget = button('Forget Audio folder', () => {
+            const activeFolderTrack = audioLibrary.includes(track?.file);
+            updateAudioLibrary([]);
+            if (activeFolderTrack) clearTrack();
+            else renderSettings();
+          });
+          if (audioLibrary.length) actions(remove, forget);
+          else actions(remove);
+        }
         break;
       }
     }

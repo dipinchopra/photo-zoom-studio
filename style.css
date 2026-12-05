@@ -244,5 +244,3 @@ body:has(.expanded-preview) .tool-switch { visibility: hidden; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-.montage-track-name { margin-top: 8px; font-size: .85rem; overflow-wrap: anywhere; }

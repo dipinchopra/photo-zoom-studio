@@ -23,6 +23,8 @@ async function transact(mode, action) {
 
 export const loadProject = () => transact('readonly', store => store.get('current'));
 export const saveProject = project => transact('readwrite', store => store.put(project, 'current'));
+export const loadAudioLibrary = () => transact('readonly', store => store.get('montage-audio'));
+export const saveAudioLibrary = files => transact('readwrite', store => store.put(files, 'montage-audio'));
 
 export async function decodePhoto(photo) {
   const url = photo.blob ? URL.createObjectURL(photo.blob) : photo.source;

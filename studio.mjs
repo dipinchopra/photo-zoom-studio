@@ -521,10 +521,11 @@ $('photos').ondrop = event => {
 };
 const filePicker = $('files');
 let receiveFiles = addPhotos;
-function chooseFiles({ accept, multiple }, receive) {
+function chooseFiles({ accept, multiple, directory = false }, receive) {
   receiveFiles = receive;
   filePicker.accept = accept;
   filePicker.multiple = multiple;
+  filePicker.toggleAttribute('webkitdirectory', directory);
   filePicker.value = '';
   filePicker.click();
 }
