@@ -1,4 +1,4 @@
-import { durationOf, EXPORT_FPS as FPS, RATIOS, render } from './renderer.mjs?v=20261206-02';
+import { durationOf, EXPORT_FPS as FPS, RATIOS, render } from './renderer.mjs?v=20261206-03';
 
 export function exportMovie(project, signal, onProgress) {
   return encodeMovie(RATIOS[project.ratio], durationOf(project),

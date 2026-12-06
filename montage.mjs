@@ -1,13 +1,16 @@
-import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs?v=20261206-02';
-import { clamp, defaultCrop } from './renderer.mjs?v=20261206-02';
-import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs?v=20261206-02';
-import { applyMontageFilters } from './montage-filters.mjs?v=20261206-02';
-import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs?v=20261206-02';
+import { loadAudioLibrary, saveAudioLibrary } from './storage.mjs?v=20261206-04';
+import { clamp, defaultCrop } from './renderer.mjs?v=20261206-04';
+import { MONTAGE_RATIOS, gestureCrop, montageDuration, montageFrame, paintMontage, photoCrop, segmentDuration, videoSampleTime } from './montage-renderer.mjs?v=20261206-04';
+import { applyMontageFilters } from './montage-filters.mjs?v=20261206-04';
+import { loadMontageMedia, releaseMontageMedia, seekMontageVideo } from './montage-media.mjs?v=20261206-04';
 
 const LIMIT = 20;
 const PREVIEW_TRACKS = ['001.mp3', '002.mp3', '004.mp3', '005.mp3', '007.mp3', 'Original audio-5M0DW2.mp3'];
 const $ = id => document.getElementById(id);
-const formatTime = time => '0:' + time.toFixed(2).padStart(5, '0');
+function formatTime(time) {
+  const total = Math.round(time * 100);
+  return Math.floor(total / 6000) + ':' + ((total % 6000) / 100).toFixed(2).padStart(5, '0');
+}
 const isVideo = item => item.asset.duration !== undefined;
 const button = (label, action, className = 'secondary') => {
   const element = document.createElement('button');
@@ -40,7 +43,14 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   const canvas = $('montageCanvas');
   const ctx = canvas.getContext('2d', { alpha: false });
   const strip = $('montageItems');
+  const workspace = $('montageWorkspace');
+  const fullscreen = $('montageFullscreen');
+  const playButton = $('montagePlay');
   const audio = document.createElement('audio');
+  audio.preload = 'metadata';
+  audio.hidden = true;
+  workspace.append(audio);
+  let expanded = false;
   let track = null;
   let audioLibrary = [];
   let libraryChanged = false;
@@ -54,7 +64,6 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   let sheet = null;
   let selected = null;
   let loading = false;
-  let preparingPreview = false;
   let exporting = false;
   let activeTile;
   let inspectingTrimEnd = false;
@@ -64,13 +73,19 @@ export function createMontage({ notice, showExport, chooseFiles }) {
 
   function updateTransport() {
     const total = montageDuration(project);
-    $('montageSeek').disabled = $('montagePlay').disabled = loading || !total;
+    $('montageSeek').disabled = playButton.disabled = fullscreen.disabled = loading || !total;
     $('montageSeek').max = total;
     $('montageSeek').value = position;
     $('montageClock').value = formatTime(position);
     $('montageTotal').value = formatTime(total);
-    $('montagePlay').textContent = playback ? '⏸' : '▶';
-    $('montagePlay').setAttribute('aria-label', playback ? 'Pause montage' : 'Play montage');
+    playButton.querySelector('.play-icon').hidden = Boolean(playback);
+    playButton.querySelector('.pause-icon').hidden = !playback;
+    playButton.setAttribute('aria-label', playback ? 'Pause montage' : 'Play montage');
+    const audioPlay = $('montageAudioPlay');
+    if (audioPlay) {
+      audioPlay.disabled = loading || !track || !total;
+      audioPlay.textContent = playback && !playback.audioBlocked ? 'Pause preview' : 'Play preview';
+    }
   }
 
   function fit() {
@@ -97,7 +112,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   }
 
   function preview() {
-    if (!active || exporting || pending || (loading && !preparingPreview)) return;
+    if (!active || exporting || pending) return;
     const frame = currentFrame();
     if (!frame) return;
     const tile = strip.children[project.items.indexOf(frame.item)];
@@ -141,32 +156,38 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       const next = ((now - origin) / 1000) % montageDuration(project);
       const looped = next < position;
       position = next;
-      syncAudio(looped);
+      if (looped && !playback.audioBlocked) startAudio();
       updateTransport();
       preview();
       playback.id = requestAnimationFrame(tick);
     }
     playback = { id: requestAnimationFrame(tick) };
-    syncAudio(true);
+    startAudio();
     updateTransport();
   }
 
-  function syncAudio(restart) {
-    if (!track || !Number.isFinite(audio.duration)) return;
-    if (position >= audio.duration) {
-      audio.pause();
-      return;
-    }
-    if (restart || Math.abs(audio.currentTime - position) > .2) audio.currentTime = position;
-    if (restart) void audio.play().catch(error => {
-      if (error.name !== 'AbortError') notice('The audio preview could not play.');
+  function startAudio() {
+    if (!track || (Number.isFinite(audio.duration) && position >= audio.duration)) return;
+    const session = playback;
+    const playingTrack = track;
+    if (audio.readyState && Math.abs(audio.currentTime - position) > .02) audio.currentTime = position;
+    // Play here, in the tap handler when available, so mobile browsers can authorize audio.
+    void audio.play().catch(error => {
+      if (error.name === 'AbortError' || playback !== session || track !== playingTrack) return;
+      if (session) session.audioBlocked = true;
+      updateTransport();
+      notice(error.name === 'NotAllowedError'
+        ? 'Tap Play to hear the track.'
+        : 'The audio preview could not play.');
     });
   }
 
   audio.onloadedmetadata = () => {
-    if (playback) syncAudio(true);
+    if (playback && track && position < audio.duration) audio.currentTime = position;
   };
+
   audio.onerror = () => {
+    if (!track || !audio.error) return;
     clearTrack();
     notice('This audio file could not be opened.');
   };
@@ -174,9 +195,9 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   function clearTrack() {
     audio.pause();
     audio.removeAttribute('src');
-    audio.load();
     if (track?.file) URL.revokeObjectURL(track.url);
     track = null;
+    audio.load();
     toolbar();
     if (sheet === 'Audio') renderSettings();
   }
@@ -185,12 +206,21 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     clearTrack();
     track = next;
     audio.src = track.url;
+    if (playback) {
+      playback.audioBlocked = false;
+      startAudio();
+    }
     toolbar();
     if (sheet === 'Audio') renderSettings();
   }
 
   function selectTrack([file]) {
-    if (file) setTrack({ file, name: file.name, url: URL.createObjectURL(file) });
+    if (!file) return;
+    if (!file.type.startsWith('audio/') && !/\.(aac|aif|aiff|alac|flac|m4a|mp3|oga|ogg|opus|wav)$/i.test(file.name)) {
+      notice('Choose an audio file, such as MP3, M4A, or WAV.');
+      return;
+    }
+    setTrack({ file, name: file.name, url: URL.createObjectURL(file) });
   }
 
   function updateAudioLibrary(files) {
@@ -239,6 +269,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     const count = project.items.length;
     $('montageEmpty').hidden = loading || Boolean(count);
     $('montageFrame').hidden = !count;
+    $('montageLoader').classList.toggle('has-preview', Boolean(count));
     $('montageAdd').disabled = loading || count >= LIMIT;
     $('montageStart').disabled = loading;
     $('montageShuffle').disabled = loading || count < 2;
@@ -259,68 +290,79 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     const loader = $('montageLoader');
     const loadText = $('montageLoadingText');
     const progress = $('montageLoadProgress');
-    let failed = 0;
-    let firstAdded;
+    const imported = new Array(batch.length);
+    const appendAt = project.items.length;
+    const failures = [];
+    let nextIndex = 0;
+    let completed = 0;
+    let previewItem;
     loading = true;
     loader.hidden = false;
     loadText.textContent = 'Opening 0 of ' + batch.length + ' files…';
     progress.max = batch.length;
     progress.value = 0;
-    $('montageFrame').setAttribute('aria-busy', 'true');
+    strip.setAttribute('aria-busy', 'true');
     $('montageTools').inert = $('montageSettings').inert = true;
     pause();
     renderSettings();
     refresh();
-    try {
-      // Let the browser paint the loader before the first image decode.
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await pending;
-      for (const [index, file] of batch.entries()) {
+
+    async function importNext() {
+      while (nextIndex < batch.length) {
+        const index = nextIndex++;
+        const file = batch[index];
         try {
-          const asset = await loadMontageMedia(file);
-          const item = newItem(file, asset);
-          if (target) {
-            const position = project.items.indexOf(target);
-            if (position === -1) {
-              releaseMontageMedia(asset);
-              break;
-            }
-            item.duration = target.duration;
-            project.items[position] = item;
-            openSheet(null);
-            retire(target.asset);
-          } else {
-            project.items.push(item);
-          }
-          firstAdded ??= item;
-        } catch {
-          failed++;
+          imported[index] = newItem(file, await loadMontageMedia(file));
+        } catch (error) {
+          failures.push({ file, error });
         }
-        progress.value = index + 1;
-        loadText.textContent = 'Opening ' + (index + 1) + ' of ' + batch.length + ' files…';
+        const item = imported[index];
+        if (item && target) {
+          item.duration = target.duration;
+          project.items[project.items.indexOf(target)] = item;
+          openSheet(null);
+          retire(target.asset);
+        } else if (item) {
+          const earlierCount = imported.slice(0, index).filter(Boolean).length;
+          project.items.splice(appendAt + earlierCount, 0, item);
+        }
+        if (item) {
+          previewItem ??= item;
+          focusItem(previewItem);
+          refresh();
+        }
+        progress.value = ++completed;
+        loadText.textContent = 'Opening ' + completed + ' of ' + batch.length + ' files…';
       }
-      if (firstAdded) {
-        loadText.textContent = 'Creating montage preview…';
-        progress.removeAttribute('value');
-        await new Promise(resolve => requestAnimationFrame(resolve));
-        preparingPreview = true;
-        focusItem(firstAdded);
-        refresh();
-        while (pending) await pending;
-      }
+    }
+
+    try {
+      // Give the editor a paint before inspecting files and cap concurrent decodes on mobile.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await Promise.all(Array.from({ length: Math.min(2, batch.length) }, importNext));
     } finally {
-      preparingPreview = false;
       loading = false;
       loader.hidden = true;
-      $('montageFrame').removeAttribute('aria-busy');
+      strip.removeAttribute('aria-busy');
       $('montageTools').inert = $('montageSettings').inert = false;
       renderSettings();
       refresh();
     }
-    strip.children[project.items.indexOf(firstAdded)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    if (failed) notice(failed + (failed === 1 ? ' file could not be opened.' : ' files could not be opened.'));
-    else if (files.length > capacity) notice('A montage can contain up to 20 items.');
-    if (firstAdded && !target && !sheet && active) play();
+    const firstAdded = imported.find(Boolean);
+    if (firstAdded) {
+      focusItem(firstAdded);
+      strip.children[project.items.indexOf(firstAdded)]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+    const messages = [];
+    if (failures.length === 1) {
+      const { file, error } = failures[0];
+      messages.push(file.name + ' could not be opened. ' + error.message);
+    } else if (failures.length) {
+      messages.push(failures.length + ' files could not be opened: ' + failures.map(({ file }) => file.name).join(', '));
+    }
+    if (files.length > capacity) messages.push('A montage can contain up to 20 items.');
+    if (messages.length) notice(messages.join(' '));
+    if (firstAdded && !target && !sheet && active && !track) play();
   }
 
   function retire(asset) {
@@ -405,7 +447,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
   }
 
   canvas.onpointerdown = event => {
-    if (event.button !== 0 || cropPointers.size >= 2 || loading) return;
+    if (event.button !== 0 || cropPointers.size >= 2 || loading || expanded) return;
     const frame = currentFrame();
     if (!frame) return;
     if (!cropGesture) {
@@ -467,12 +509,15 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         focusItem(item);
         openSheet('Item', item);
       }, 'photo');
+      edit.disabled = loading;
       edit.setAttribute('aria-pressed', selected === item);
       if (selected === item) edit.classList.add('selected');
-      const image = document.createElement('img');
-      image.src = item.asset.poster ?? item.asset.url;
-      image.alt = '';
-      edit.append(image);
+      if (item.asset.poster) {
+        const image = document.createElement('img');
+        image.src = item.asset.poster;
+        image.alt = '';
+        edit.append(image);
+      }
       if (isVideo(item)) {
         const tag = document.createElement('span');
         tag.className = 'montage-video-mark';
@@ -640,7 +685,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         list.onchange = () => {
           const [source, selection] = list.value.split(':');
           if (source === 'included') {
-            setTrack({ included: true, name: selection, url: new URL('./audio/' + encodeURIComponent(selection), import.meta.url).href });
+            setTrack({ included: true, name: selection, url: new URL('./audio/' + encodeURIComponent(selection) + '?v=20261206-04', import.meta.url).href });
           } else if (source === 'local') {
             selectTrack([audioLibrary[Number(selection)]]);
           } else if (!source) {
@@ -649,11 +694,15 @@ export function createMontage({ notice, showExport, chooseFiles }) {
           settings.querySelector('select')?.focus();
         };
         settings.append(label, list);
+        const previewTrack = button('Play preview', togglePlayback, 'primary');
+        previewTrack.id = 'montageAudioPlay';
+        actions(previewTrack);
+        updateTransport();
         const folder = button(audioLibrary.length ? 'Change Audio folder' : 'Open Audio folder', () => {
           chooseFiles({ accept: '', multiple: true, directory: true }, openAudioFolder);
         });
         const pick = button('Choose audio', () => {
-          chooseFiles({ accept: 'audio/*', multiple: false }, selectTrack);
+          chooseFiles({ accept: '', multiple: false }, selectTrack);
         });
         actions(folder, pick);
         if (track || audioLibrary.length) {
@@ -767,11 +816,52 @@ export function createMontage({ notice, showExport, chooseFiles }) {
 
   $('montageDone').onclick = () => openSheet(null);
   $('montageStart').onclick = $('montageAdd').onclick = () => pickMedia();
-  $('montagePlay').onclick = () => {
+  function togglePlayback() {
     if (selected) openSheet(null);
-    if (playback) pause();
+    if (playback?.audioBlocked && track) {
+      pause();
+      if (Number.isFinite(audio.duration) && position >= audio.duration) position = 0;
+      play();
+    } else if (playback) pause();
     else play();
+  }
+
+  playButton.onclick = togglePlayback;
+
+  function setExpanded(value) {
+    expanded = value;
+    workspace.classList.toggle('expanded-preview', value);
+    document.querySelector('.topbar').inert = value;
+    document.querySelector('.tool-switch').inert = value;
+    $('montageTools').closest('.inspector').inert = value;
+    const label = value ? 'Exit full-screen preview' : 'Full-screen preview';
+    fullscreen.setAttribute('aria-label', label);
+    fullscreen.title = label;
+    fullscreen.querySelector('.expand-icon').hidden = value;
+    fullscreen.querySelector('.collapse-icon').hidden = !value;
+    fit();
+  }
+
+  fullscreen.onclick = async () => {
+    if (expanded) {
+      if (document.fullscreenElement === workspace) await document.exitFullscreen();
+      else setExpanded(false);
+      return;
+    }
+    setExpanded(true);
+    try {
+      await workspace.requestFullscreen?.();
+      if (!expanded && document.fullscreenElement === workspace) await document.exitFullscreen();
+    } catch {
+      // The fixed workspace also works where element fullscreen is unavailable.
+    }
   };
+  document.addEventListener('fullscreenchange', () => {
+    if (expanded && document.fullscreenElement !== workspace) setExpanded(false);
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && expanded && !document.fullscreenElement) setExpanded(false);
+  });
   $('montageSeek').oninput = event => {
     const time = event.target.valueAsNumber;
     if (selected) openSheet(null);
@@ -801,7 +891,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
         exporting = true;
         try {
           await pending;
-          const { encodeMovie } = await import('./export.mjs?v=20261206-02');
+          const { encodeMovie } = await import('./export.mjs?v=20261206-04');
           return await encodeMovie(MONTAGE_RATIOS[project.ratio], montageDuration(project),
             (context, time) => drawFrame(context, project, montageFrame(project, time), signal),
             signal, progress);

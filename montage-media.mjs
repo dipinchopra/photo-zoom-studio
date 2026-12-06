@@ -1,6 +1,6 @@
-import { decodePhoto } from './storage.mjs?v=20261206-02';
+import { decodePhoto } from './storage.mjs?v=20261206-04';
 
-function waitForMedia(video, event, signal) {
+function waitForMedia(video, event, signal, timeoutMs = 10_000) {
   signal?.throwIfAborted();
   return new Promise((resolve, reject) => {
     const listeners = new AbortController();
@@ -12,7 +12,7 @@ function waitForMedia(video, event, signal) {
       else resolve();
     };
     const aborted = () => finish(signal.reason);
-    const timeout = setTimeout(() => finish(new Error('Video decoding timed out.')), 10_000);
+    const timeout = setTimeout(() => finish(new Error('Video decoding timed out.')), timeoutMs);
     const options = { once: true, signal: listeners.signal };
     video.addEventListener(event, () => finish(), options);
     video.addEventListener('error', () => finish(new Error('This video could not be decoded.')), options);
@@ -58,16 +58,24 @@ export async function loadMontageMedia(blob) {
   const video = document.createElement('video');
   video.muted = true;
   video.playsInline = true;
-  video.preload = 'auto';
+  video.preload = 'metadata';
   try {
-    const loaded = waitForMedia(video, 'loadeddata');
+    const loaded = waitForMedia(video, 'loadedmetadata');
     video.src = url;
     await loaded;
     if (!(Number.isFinite(video.duration) && video.duration > 0 && video.videoWidth)) {
       throw new Error('The video needs a finite duration and a video track.');
     }
     const { videoWidth: width, videoHeight: height } = video;
-    return { url, source: video, poster: thumbnail(video, width, height), width, height, duration: video.duration };
+    let poster;
+    try {
+      // Safari may honor metadata preload without decoding a displayable frame.
+      await seekMontageVideo(video, Math.min(.001, video.duration / 2), undefined, 1200);
+      poster = thumbnail(video, width, height);
+    } catch {
+      // A slow thumbnail must not discard an otherwise valid clip.
+    }
+    return { url, source: video, poster, width, height, duration: video.duration };
   } catch (error) {
     releaseMontageMedia({ url, source: video, duration: 0 });
     throw error;
@@ -83,9 +91,14 @@ export function releaseMontageMedia(asset) {
   else asset.source.width = asset.source.height = 1;
 }
 
-export async function seekMontageVideo(video, time, signal) {
+export async function seekMontageVideo(video, time, signal, timeoutMs) {
+  if (video.readyState < 2) {
+    // Force a real seek when only metadata is available, including at time zero.
+    time = Math.max(time, Math.min(.001, video.duration / 2));
+  }
   if (!video.seeking && video.readyState >= 2 && Math.abs(video.currentTime - time) < .0000001) return;
-  const ready = waitForMedia(video, 'seeked', signal);
-  video.currentTime = time;
+  const ready = waitForMedia(video, 'seeked', signal, timeoutMs);
+  // If a thumbnail seek is still running, wait for it rather than restarting it.
+  if (!video.seeking || video.currentTime !== time) video.currentTime = time;
   await ready;
 }

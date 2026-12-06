@@ -6,11 +6,12 @@
   <meta name="theme-color" content="#0d0d0d">
   <meta name="description" content="Create infinite zooms and film montages in your browser.">
   <title>Panoslice</title>
-  <link rel="icon" href="./favicon.svg?v=20261206-02" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=20261206-02">
-  <script type="module" src="./studio.mjs?v=20261206-02"></script>
+  <link rel="icon" href="./favicon.svg?v=20261206-04" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css?v=20261206-04">
+  <script type="module" src="./studio.mjs?v=20261206-04"></script>
 </head>
 <body>
+  <div class="editor-header">
   <nav class="tool-switch segmented" aria-label="Creative tool">
     <button id="chooseZoom" aria-pressed="true" aria-controls="zoomStudio">Infinite Zoom</button>
     <button id="chooseMontage" aria-pressed="false" aria-controls="montageStudio">Film Montage</button>
@@ -23,6 +24,7 @@
     <button id="montageExport" class="primary" disabled hidden>Export</button>
     <button id="export" class="primary" aria-label="Export video" disabled>Export</button>
   </header>
+  </div>
   <main class="studio" id="zoomStudio">
     <section class="workspace" id="workspace">
       <div class="stage" id="stage">
@@ -84,7 +86,7 @@
     </aside>
   </main>
   <main class="studio" id="montageStudio" hidden>
-    <section class="workspace">
+    <section class="workspace" id="montageWorkspace">
       <div class="stage" id="montageStage">
         <div class="frame" id="montageFrame" hidden><canvas id="montageCanvas" aria-label="Film Montage preview"></canvas></div>
         <div id="montageLoader" class="montage-loader" hidden>
@@ -95,15 +97,26 @@
           </div>
         </div>
         <div class="empty" id="montageEmpty">
-          <p>Add up to 20 photos or videos.</p>
-          <button class="primary" id="montageStart">Add media</button>
+          <span class="montage-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32"><rect x="7" y="9" width="21" height="18" rx="4"/><path d="M3 20V8a3 3 0 0 1 3-3h15M8 23l6-6 4 4 3-3 6 6"/><circle cx="22" cy="14" r="1.2"/></svg>
+          </span>
+          <h2>Add media</h2>
+          <p>Choose up to 20 photos or videos.</p>
+          <button class="primary" id="montageStart">Choose files</button>
         </div>
       </div>
       <div class="transport montage-transport">
-        <button type="button" id="montagePlay" class="play" aria-label="Play montage" disabled>▶</button>
+        <button type="button" id="montagePlay" class="play" aria-label="Play montage" disabled>
+          <svg class="play-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.2v11.6l9-5.8Z"/></svg>
+          <svg class="pause-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M8 6v12m8-12v12"/></svg>
+        </button>
         <output id="montageClock">0:00.00</output>
         <input type="range" id="montageSeek" min="0" max="0" step=".001" value="0" aria-label="Montage playback position" disabled>
         <output id="montageTotal">0:00.00</output>
+        <button id="montageFullscreen" class="fullscreen" type="button" aria-label="Full-screen preview" title="Full-screen preview" disabled>
+          <svg class="expand-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
+          <svg class="collapse-icon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m11 5v-5h5"/></svg>
+        </button>
       </div>
       <section class="sequence" aria-label="Montage media">
         <div class="montage-media-actions">

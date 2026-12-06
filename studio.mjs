@@ -1,6 +1,6 @@
-import { createMontage } from './montage.mjs?v=20261206-02';
-import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs?v=20261206-02';
-import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs?v=20261206-02';
+import { createMontage } from './montage.mjs?v=20261206-04';
+import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs?v=20261206-04';
+import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs?v=20261206-04';
 
 const $ = id => document.getElementById(id);
 const canvas = $('canvas');
@@ -660,7 +660,7 @@ $('export').onclick = () => {
     size: RATIOS[project.ratio], duration: durationOf(project),
     filename: 'photo-zoom-' + project.ratio.replace(':', 'x') + '.mp4',
     async renderMovie(signal, progress) {
-      const { exportMovie } = await import('./export.mjs?v=20261206-02');
+      const { exportMovie } = await import('./export.mjs?v=20261206-04');
       return exportMovie(project, signal, progress);
     },
   });
