@@ -1,4 +1,4 @@
-import { createMontage } from './montage.mjs?v=20261206-04';
+import { createMontage } from './montage.mjs?v=20261206-05';
 import { RATIOS, clamp, clampNest, cropGeometry, defaultCrop, defaultNest, durationOf, getNest, paintCrop, pairKey, parentIndex, render, timeline, timeForPhoto, transitionCount } from './renderer.mjs?v=20261206-04';
 import { decodePhoto, loadProject, releasePhoto, saveProject } from './storage.mjs?v=20261206-04';
 

@@ -401,6 +401,7 @@ body:has(#montageStudio:not([hidden])) #appearance { width: 36px; }
 }
 #montageStudio .photos { padding-inline: 10px; }
 #montageStudio .montage-tile .photo { border-radius: 10px; }
+.montage-remove { top: 0; right: 0; }
 .montage-inspector { border-radius: 20px 20px 0 0; }
 .montage-toolbar { max-width: 580px; margin-inline: auto; }
 .montage-toolbar button { border-radius: 12px; }

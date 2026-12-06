@@ -78,8 +78,8 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     $('montageSeek').value = position;
     $('montageClock').value = formatTime(position);
     $('montageTotal').value = formatTime(total);
-    playButton.querySelector('.play-icon').hidden = Boolean(playback);
-    playButton.querySelector('.pause-icon').hidden = !playback;
+    playButton.querySelector('.play-icon').toggleAttribute('hidden', Boolean(playback));
+    playButton.querySelector('.pause-icon').toggleAttribute('hidden', !playback);
     playButton.setAttribute('aria-label', playback ? 'Pause montage' : 'Play montage');
     const audioPlay = $('montageAudioPlay');
     if (audioPlay) {
@@ -371,6 +371,21 @@ export function createMontage({ notice, showExport, chooseFiles }) {
     else releaseMontageMedia(asset);
   }
 
+  function removeItem(item) {
+    const index = project.items.indexOf(item);
+    if (loading || index === -1) return;
+    const previewedItem = currentFrame()?.item;
+    pause();
+    project.items.splice(index, 1);
+    retire(item.asset);
+    if (item === selected) openSheet(null);
+    const next = project.items[index] ?? project.items[index - 1];
+    const focus = selected ?? (previewedItem === item ? next : previewedItem);
+    if (focus) focusItem(focus);
+    refresh();
+    return next;
+  }
+
   function move(item, index, focus = false) {
     const from = project.items.indexOf(item);
     if (from === index || from === -1 || index < 0 || index >= project.items.length) return;
@@ -530,7 +545,14 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       const grip = button('⠿', () => {}, 'montage-grip');
       grip.setAttribute('aria-label', 'Reorder ' + item.name + ' with Left and Right arrow keys');
       grip.disabled = loading;
-      tile.append(edit, grip);
+      const remove = button('×', () => {
+        const next = removeItem(item);
+        const nextTile = strip.children[project.items.indexOf(next)];
+        (nextTile?.querySelector('.montage-remove') ?? $('montageAdd')).focus();
+      }, 'remove-photo montage-remove');
+      remove.setAttribute('aria-label', 'Delete ' + item.name);
+      remove.disabled = loading;
+      tile.append(edit, grip, remove);
       enableDrag(grip, tile, item);
       return tile;
     }));
@@ -789,12 +811,7 @@ export function createMontage({ notice, showExport, chooseFiles }) {
       refresh();
       strip.children[project.items.indexOf(copy)].scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
-    const remove = button('Delete', () => {
-      project.items.splice(project.items.indexOf(item), 1);
-      openSheet(null);
-      retire(item.asset);
-      refresh();
-    });
+    const remove = button('Delete', () => removeItem(item));
     replace.disabled = remove.disabled = loading;
     duplicate.disabled = loading || project.items.length >= LIMIT;
     actions(replace, duplicate, remove);
